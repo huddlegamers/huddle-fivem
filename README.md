@@ -1,0 +1,102 @@
+# Recurso «huddle» para servidores de FiveM
+
+[English](README.en.md)
+
+Recurso de servidor, en Lua y de código abierto, que conecta tu servidor de FiveM con tu comunidad de Huddle Gamers. Con él:
+
+- **Vincular la cuenta del juego.** Quien conecta sin tener la cuenta vinculada ve un código en la pantalla de conexión y lo pega en Huddle Gamers. Si ya vinculó su cuenta de Cfx.re en Huddle, entra sin código. El vínculo vale para los servidores de tu comunidad, no para los de otras: así ningún servidor puede hacerse pasar por alguien en otra comunidad.
+- **Lista blanca por rol.** Solo entra quien tiene el rol que elijas en la comunidad. Quien no, recibe un mensaje que le dice qué le falta.
+- **Si Huddle no responde**, el recurso usa la última lista buena guardada (firmada por Huddle). Esa lista solo incluye a quien ya ha entrado alguna vez en **ese** servidor con la cuenta vinculada: un miembro con el rol que nunca ha entrado no podrá entrar hasta que Huddle vuelva. El staff que esté en la lista entra siempre, aunque la lista haya caducado.
+- **Roles a grupos ACE.** Cada rol de Huddle puede dar un grupo del juego (`group.hg_policia`, `group.hg_ems`…). Si cambias el rol de alguien en Huddle, el grupo cambia en unos 10 segundos, sin que tenga que reconectar.
+- **Cola con prioridad por rol**, con plazas reservadas para el staff y prioridad unos minutos para quien se cae.
+- **Cuenta atrás del reinicio de txAdmin** en el lateral de la comunidad en Huddle.
+- **Avisos en el chat con Huddle RP.** Los avisos de txAdmin (reinicio programado o cancelado, apagado, sanciones, expulsiones, avisos y anuncios) y las entradas y salidas del servidor, agrupadas cada 2 minutos, salen en los canales que elijas de tu comunidad.
+
+Huddle Gamers es una herramienta para tu comunidad: el recurso no vende ventajas, no pone anuncios en el juego y no cobra por la lista blanca ni por la prioridad en la cola, que solo dependen de los roles que das tú. Huddle+ no da nada dentro de FiveM. Si cobras algo en tu servidor, sigue las normas de Cfx.re para creadores: nada de vender ventajas ni de poner anuncios o patrocinios dentro del juego.
+
+## Cómo funciona
+
+El recurso se conecta **él** a Huddle Gamers por HTTPS (`PerformHttpRequest`), con una clave de tu comunidad. Huddle nunca se conecta a tu servidor, así que no hay que abrir puertos ni choca con los límites de FXServer. Las peticiones se agrupan: como mucho una por segundo, con todas las conexiones nuevas de ese segundo, más un latido cada 10 segundos con los jugadores vinculados y una lista firmada cada 10 minutos.
+
+## Instalación
+
+1. En Huddle Gamers, abre tu comunidad, **Ajustes > Servidores de juego**, añade tu servidor de FiveM si aún no está y abre **Recurso de Huddle**. Pulsa **Crear la clave del recurso** y copia la línea que te enseña. Solo se enseña una vez.
+2. Copia la carpeta `huddle` dentro de `resources` en tu servidor.
+3. Añade a `server.cfg`:
+
+```cfg
+set huddle_clave "hgfx.…"
+ensure huddle
+
+add_ace resource.huddle command.add_principal allow
+add_ace resource.huddle command.remove_principal allow
+```
+
+Usa `set`, nunca `setr` ni `sets`: así la clave no se envía a los jugadores ni sale en la lista de servidores.
+
+4. Reinicia el servidor. En Huddle, el recurso pasará a «conectado» en unos segundos.
+
+## Ajustes en `server.cfg`
+
+| Convar | Por defecto | Qué hace |
+|---|---|---|
+| `huddle_clave` | (vacía) | La clave del recurso. Sin ella, el recurso no se conecta |
+| `huddle_url` | `https://huddlegamers.com` | Dirección de Huddle Gamers. Solo `https://` (o `http://127.0.0.1` para pruebas) |
+| `huddle_idioma` | `es` | Idioma de los mensajes del juego: `es` o `en` |
+| `huddle_marco` | `auto` | Marco de roleplay: `auto`, `ninguno`, `esx`, `qbcore` o `qbox` |
+| `huddle_si_cae` | `cerrar` | Qué hacer si Huddle no responde **y** aún no hay lista guardada: `cerrar` (no entra nadie salvo el staff de la lista) o `abrir` (entra todo el mundo) |
+| `huddle_esx_grupos` | `admin` | Solo con ESX: grupos de ESX que gestiona Huddle, del más alto al más bajo (por ejemplo `superadmin,admin`) |
+
+El resto se ajusta en Huddle, en **Recurso de Huddle**: qué puede hacer la clave, el rol de la lista blanca, los roles de staff, los grupos ACE, la prioridad, las plazas reservadas y los minutos de prioridad tras caerse.
+
+## Grupos ACE
+
+Para cada rol que elijas, el recurso ejecuta `add_principal identifier.license:… group.<nombre>` al entrar y `remove_principal` al salir o al cambiar el rol. Si el recurso se para o se reinicia (`restart huddle`, o se cae), al arrancar quita los grupos que había puesto y los vuelve a dar en unos segundos a quien sigue dentro y aún tiene el rol. Recomendaciones:
+
+- Usa grupos que **solo** gestione Huddle (por ejemplo `hg_policia`) y dales permisos en `server.cfg` (`add_ace group.hg_policia command.algo allow`).
+- No pongas esos mismos grupos a mano con `add_principal` en `server.cfg`: al salir el jugador, el recurso los quita.
+- Los nombres de grupo solo pueden tener minúsculas, números, `-` y `_`, hasta 32 caracteres. El recurso comprueba la licencia y el nombre antes de tocar la consola.
+
+## Marcos de roleplay
+
+Los adaptadores están en `adaptadores/` y son pequeños a propósito:
+
+- **ninguno**: solo ACE.
+- **QBCore**: ACE y, al cambiar grupos, `QBCore.Commands.Refresh` para que se actualicen los comandos. Para los permisos de QBCore, usa grupos como `qbcore.admin` o da `add_ace group.hg_admin qbcore.admin allow`.
+- **Qbox**: Qbox ya comprueba los permisos con ACE; no hace falta nada más.
+- **ESX**: ACE y, si un grupo de `huddle_esx_grupos` está entre los del jugador, `xPlayer.setGroup()` con el más alto (o `user` si ya no tiene ninguno). Solo toca a jugadores cuyo grupo de ESX es `user` o uno de esa lista. ESX carga al jugador después de que entre: el grupo se pone al llegar `esx:playerLoaded` y, si ese aviso no llega, en el siguiente latido.
+- En **QBCore**, los comandos se refrescan cuando llega `QBCore:Server:PlayerLoaded`.
+
+## Avisos en el chat (Huddle RP)
+
+Los publica **Huddle RP**, el ayudante oficial de Huddle Gamers. Es uno solo para todas las comunidades y lo hace funcionar Huddle: no hay programa aparte ni token que guardar.
+
+1. En Huddle Gamers, abre **Ajustes > Servidores de juego**, despliega «Recurso de Huddle» en tu servidor y pulsa **Instalar Huddle RP**. Verás sus permisos (ver canales y escribir en ellos) antes de aceptar. Hace falta el permiso de gestionar ayudantes.
+2. Marca **Avisos en el chat con Huddle RP**, elige el canal de avisos de txAdmin, el canal de entradas y salidas y qué avisos quieres, y guarda.
+3. No hay nada que cambiar en `server.cfg`: el recurso manda los avisos en sus envíos de siempre. Si Huddle RP no está instalado, la consola lo dice una vez.
+
+Lo de un servidor solo sale en su comunidad. Si quitas Huddle RP en Ajustes > Ayudantes, deja de publicar al momento. Huddle corta a 60 mensajes por hora y servidor.
+
+## Datos
+
+El recurso manda a Huddle la licencia de Rockstar (`license:`) y, si existe, el identificador de Cfx.re (`fivem:`) de quien conecta, y la lista de jugadores vinculados que están dentro (su número de jugador y su identificador de Huddle). Con los avisos en el chat encendidos manda además los avisos de txAdmin tal como los da txAdmin (quién los pone, el motivo y el nombre en el juego de la persona afectada) y quién entra y sale (solo su identificador de Huddle, si lo tiene). Nada más: ni IP, ni chat del juego. Huddle solo usa esa lista de jugadores y esas entradas y salidas para quien tiene la cuenta vinculada en tu comunidad y ya ha entrado en ese servidor; de los demás no da nombre ni roles. Para quitar los grupos tras un reinicio, el recurso guarda en tu servidor (en su almacén `KVP`) el número de jugador, la licencia, el identificador de Huddle y los grupos de quien está dentro, y lo borra cuando no queda nadie. La lista guardada en `cache-lista.json` solo tiene huellas SHA-256 de las licencias, firmadas por Huddle con una clave que sale de la tuya: si alguien la toca, el recurso la descarta. Más detalles en la política de privacidad de Huddle Gamers, apartado 2.18.
+
+## Problemas frecuentes
+
+- **«La clave no es válida»**: la clave se cambió o se desconectó el recurso en Huddle. Crea otra y cámbiala en `server.cfg`.
+- **«El recurso no puede cambiar grupos ACE»**: faltan las dos líneas `add_ace resource.huddle command.…` de la instalación.
+- **Nadie entra cuando Huddle no responde**: es la primera vez que arranca y aún no hay lista guardada. Espera a que se conecte una vez o pon `huddle_si_cae abrir` mientras tanto.
+- **Alguien con el rol no entra cuando Huddle no responde**: nunca había entrado en este servidor con la cuenta vinculada, así que no está en la lista guardada. Entrará cuando Huddle vuelva.
+- **Huddle cae mientras alguien ve el código para vincular**: tras dos intentos sin respuesta, el recurso decide con la lista guardada en vez de esperar los 10 minutos del código.
+
+## Pruebas
+
+`pruebas/pruebas.lua` ejecuta el recurso entero con un arnés que imita las funciones de FXServer (sin el juego ni el servidor). Necesita Lua 5.4 o más:
+
+```sh
+lua pruebas/pruebas.lua
+```
+
+## Licencia
+
+MIT, © Huddle Gamers. Puedes usarlo, leerlo, cambiarlo y adaptarlo a tu servidor; el texto completo está en [LICENSE](LICENSE).

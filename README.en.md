@@ -1,0 +1,102 @@
+# “huddle” resource for FiveM servers
+
+[Español](README.md)
+
+Open-source Lua server resource that connects your FiveM server to your Huddle Gamers community. With it:
+
+- **Link game accounts.** People who connect without a linked account see a code on the connection screen and paste it into Huddle Gamers. If they already linked their Cfx.re account on Huddle, they join without a code. The link works on your community's servers, not other communities', so no server can impersonate someone in another community.
+- **Allowlist by role.** Only people with the role you choose in the community can join. Everyone else gets a message telling them what's missing.
+- **If Huddle isn't responding**, the resource uses the last good saved list (signed by Huddle). That list only includes people who have already joined **that** server with a linked account: a member with the role who has never joined can't get in until Huddle is back. Staff on the list always get in, even if the list has expired.
+- **Roles to ACE groups.** Each Huddle role can grant an in-game group (`group.hg_police`, `group.hg_ems`…). If you change someone's role on Huddle, the group changes within about 10 seconds, without reconnecting.
+- **Priority queue by role**, with reserved slots for staff and a few minutes of priority for people who drop.
+- **txAdmin restart countdown** in the community sidebar on Huddle.
+- **Chat notices with Huddle RP.** txAdmin notices (scheduled or cancelled restart, shutdown, bans, kicks, warnings and announcements) and server joins and leaves, grouped every 2 minutes, show up in the channels you pick in your community.
+
+Huddle Gamers is a tool for your community: the resource doesn't sell advantages, doesn't show in-game ads and doesn't charge for the allowlist or queue priority, which only depend on the roles you give. Huddle+ gives nothing inside FiveM. If you charge for anything on your server, follow the Cfx.re creator rules: no selling advantages and no ads or sponsorships inside the game.
+
+## How it works
+
+The resource connects **to** Huddle Gamers over HTTPS (`PerformHttpRequest`) with a key from your community. Huddle never connects to your server, so no ports need opening and it doesn't run into FXServer's limits. Requests are batched: at most one per second, carrying every new connection from that second, plus a heartbeat every 10 seconds with linked players and a signed list every 10 minutes.
+
+## Installation
+
+1. On Huddle Gamers, open your community, **Settings > Game servers**, add your FiveM server if it isn't there yet and open **Huddle resource**. Select **Create resource key** and copy the line it shows. It's only shown once.
+2. Copy the `huddle` folder into your server's `resources`.
+3. Add to `server.cfg`:
+
+```cfg
+set huddle_clave "hgfx.…"
+ensure huddle
+
+add_ace resource.huddle command.add_principal allow
+add_ace resource.huddle command.remove_principal allow
+```
+
+Use `set`, never `setr` or `sets`, so the key isn't sent to players or shown in the server list.
+
+4. Restart the server. On Huddle, the resource switches to “connected” within a few seconds.
+
+## Settings in `server.cfg`
+
+| Convar | Default | What it does |
+|---|---|---|
+| `huddle_clave` | (empty) | The resource key. Without it, the resource doesn't connect |
+| `huddle_url` | `https://huddlegamers.com` | Huddle Gamers address. `https://` only (or `http://127.0.0.1` for testing) |
+| `huddle_idioma` | `es` | Language for in-game messages: `es` or `en` |
+| `huddle_marco` | `auto` | Roleplay framework: `auto`, `ninguno` (none), `esx`, `qbcore` or `qbox` |
+| `huddle_si_cae` | `cerrar` | What to do if Huddle isn't responding **and** there's no saved list yet: `cerrar` (only listed staff can join) or `abrir` (everyone joins) |
+| `huddle_esx_grupos` | `admin` | ESX only: ESX groups Huddle manages, highest first (for example `superadmin,admin`) |
+
+Everything else is set on Huddle, under **Huddle resource**: what the key can do, the allowlist role, staff roles, ACE groups, priority, reserved slots and priority minutes after a drop.
+
+## ACE groups
+
+For each role you choose, the resource runs `add_principal identifier.license:… group.<name>` on join and `remove_principal` on leave or when the role changes. If the resource stops or restarts (`restart huddle`, or a crash), on start it removes the groups it had granted and grants them again within a few seconds to anyone still in who still has the role. Recommendations:
+
+- Use groups **only** Huddle manages (for example `hg_police`) and give them permissions in `server.cfg` (`add_ace group.hg_police command.something allow`).
+- Don't also add those groups by hand with `add_principal` in `server.cfg`: the resource removes them when the player leaves.
+- Group names may only contain lowercase letters, numbers, `-` and `_`, up to 32 characters. The resource checks the license and the name before touching the console.
+
+## Roleplay frameworks
+
+Adapters live in `adaptadores/` and are deliberately small:
+
+- **ninguno** (none): ACE only.
+- **QBCore**: ACE and, when groups change, `QBCore.Commands.Refresh` so commands update. For QBCore permissions, use groups like `qbcore.admin` or grant `add_ace group.hg_admin qbcore.admin allow`.
+- **Qbox**: Qbox already checks permissions with ACE; nothing else is needed.
+- **ESX**: ACE and, if one of the `huddle_esx_grupos` groups is among the player's, `xPlayer.setGroup()` with the highest one (or `user` if none is left). It only touches players whose ESX group is `user` or one in that list. ESX loads the player after they join: the group is set when `esx:playerLoaded` arrives and, if that event never comes, on the next heartbeat.
+- On **QBCore**, commands are refreshed when `QBCore:Server:PlayerLoaded` arrives.
+
+## Chat notices (Huddle RP)
+
+They're posted by **Huddle RP**, the official Huddle Gamers helper. There's one for every community and Huddle runs it: no separate program and no token to keep.
+
+1. In Huddle Gamers, open **Settings > Game servers**, expand “Huddle resource” on your server and select **Install Huddle RP**. You'll see its permissions (see channels and write in them) before you accept. You need the manage helpers permission.
+2. Tick **Chat notices with Huddle RP**, choose the channel for txAdmin notices, the channel for joins and leaves and which notices you want, then save.
+3. Nothing changes in `server.cfg`: the resource sends the notices with its usual requests. If Huddle RP isn't installed, the console says so once.
+
+A server's notices only go to its own community. If you remove Huddle RP in Settings > Helpers, it stops posting right away. Huddle caps it at 60 messages per hour per server.
+
+## Data
+
+The resource sends Huddle the Rockstar license (`license:`) and, if present, the Cfx.re identifier (`fivem:`) of whoever connects, plus the list of linked players currently in (their player number and Huddle identifier). With chat notices on, it also sends txAdmin notices as txAdmin gives them (who issued them, the reason and the in-game name of the person affected) and who joins and leaves (only their Huddle identifier, if they have one). Nothing else: no IPs and no in-game chat. Huddle only uses that player list and those joins and leaves for people with a linked account in your community who have already joined that server; for anyone else it returns no name and no roles. To remove groups after a restart, the resource stores on your server (in its `KVP` store) the player number, license, Huddle identifier and groups of whoever is in, and deletes it when nobody is left. The list saved in `cache-lista.json` only holds SHA-256 hashes of licenses, signed by Huddle with a key derived from yours: if anyone edits it, the resource discards it. More in the Huddle Gamers privacy policy, section 2.18.
+
+## Troubleshooting
+
+- **“The key isn't valid”**: the key was changed or the resource was disconnected on Huddle. Create a new one and update `server.cfg`.
+- **“The resource can't change ACE groups”**: the two `add_ace resource.huddle command.…` lines from the installation are missing.
+- **Nobody can join when Huddle isn't responding**: it's the first start and there's no saved list yet. Wait for it to connect once, or set `huddle_si_cae abrir` in the meantime.
+- **Someone with the role can't join when Huddle isn't responding**: they had never joined this server with a linked account, so they aren't on the saved list. They'll get in once Huddle is back.
+- **Huddle goes down while someone is looking at the link code**: after two attempts with no answer, the resource decides with the saved list instead of waiting out the code's 10 minutes.
+
+## Tests
+
+`pruebas/pruebas.lua` runs the whole resource with a harness that imitates FXServer functions (no game or server needed). It needs Lua 5.4 or newer:
+
+```sh
+lua pruebas/pruebas.lua
+```
+
+## License
+
+MIT, © Huddle Gamers. You can use, read, change and adapt it for your server; the full text is in [LICENSE](LICENSE).
