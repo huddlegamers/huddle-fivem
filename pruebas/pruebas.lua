@@ -289,6 +289,12 @@ prueba("cola llena: tarjeta con el puesto y entra al quedar una plaza", function
   verdad(not d.hecho, "espera en la cola")
   local t = d.tarjetas[#d.tarjetas]
   igual(t.body[2].text, "Puesto 1 de 1")
+  Arnes.avanzar(a, 11000)
+  local enCola = nil
+  for _, p in ipairs(a.peticiones) do
+    if p.cuerpo.latido then enCola = p.cuerpo.latido.cola end
+  end
+  igual(enCola, 1, "el latido lleva cuántos esperan en la cola")
   a.dentro[2] = nil
   Arnes.avanzar(a, 3000)
   verdad(d.hecho, "entró")
@@ -515,6 +521,26 @@ prueba("ESX: el grupo se pone cuando ESX carga al jugador, después de entrar, a
   local otro = esx.cargar(12, "user")
   Arnes.disparar(a, "esx:playerLoaded", "", 12, otro, false)
   igual(otro.grupo, "user", "quien no pasó por Huddle no cambia")
+end)
+
+prueba("playerJoining con el id temporal de otro jugador no le quita sus datos ni sus grupos", function()
+  local esx = esxFalso()
+  local a = montar(conGrupos("01JUSUARIO0005", function() return { "admin" } end), nil, { exports = { es_extended = { getSharedObject = function() return esx end } }, estados = { es_extended = "started" } })
+  local d = Arnes.conectar(a, 70030, { license = LIC_A })
+  Arnes.avanzar(a, 2000)
+  verdad(d.hecho, "la víctima pasó la cola")
+  a.jugadores[77] = { ids = { license = LIC_B }, vivo = true, nombre = "Otro" }
+  a.dentro[77] = true
+  Arnes.disparar(a, "playerJoining", 77, "70030")
+  local x = esx.cargar(77, "user")
+  Arnes.disparar(a, "esx:playerLoaded", "", 77, x, false)
+  Arnes.avanzar(a, 11000)
+  igual(x.grupo, "user", "quien suplanta no hereda el grupo de ESX")
+  igual(ordenesCon(a, "add_principal identifier." .. LIC_B), 0, "ni grupos ACE")
+  Arnes.unir(a, 70030, 31)
+  local v = esx.cargar(31, "user")
+  Arnes.disparar(a, "esx:playerLoaded", "", 31, v, false)
+  igual(v.grupo, "admin", "la víctima entra con sus datos")
 end)
 
 prueba("ESX: si el aviso de carga no llega, el siguiente latido lo reintenta", function()

@@ -313,7 +313,7 @@ local function ronda()
     estado.ultimoLatido = ahora
     estado.latidoYa = false
     local jugadores = jugadoresConCuenta()
-    cuerpo.latido = { reinicio = reinicioRestante() }
+    cuerpo.latido = { reinicio = reinicioRestante(), cola = cola:total() }
     if #jugadores > 0 then cuerpo.latido.jugadores = jugadores end
   end
   if ahora - estado.ultimaLista >= LISTA_MS then
@@ -467,6 +467,7 @@ AddEventHandler("playerJoining", function(viejo)
   local f = source
   local t = tonumber(viejo)
   local datos = t and estado.temporales[t]
+  if datos and GetPlayerIdentifierByType(f, "license") ~= datos.licencia then return end
   if t then
     estado.temporales[t] = nil
     estado.enCamino[t] = nil

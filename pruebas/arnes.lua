@@ -301,6 +301,7 @@ function Arnes.conectar(a, f, ids)
 end
 
 function Arnes.unir(a, temporal, definitivo)
+  a.jugadores[definitivo] = a.jugadores[definitivo] or a.jugadores[temporal]
   a.dentro[definitivo] = true
   Arnes.disparar(a, "playerJoining", definitivo, tostring(temporal))
 end
