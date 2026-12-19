@@ -2,6 +2,8 @@
 
 [English](README.en.md)
 
+**Guía completa, paso a paso y problemas frecuentes:** https://huddlegamers.com/ayuda/fivem/paso-a-paso
+
 Recurso de servidor, en Lua y de código abierto, que conecta tu servidor de FiveM con tu comunidad de Huddle Gamers. Con él:
 
 - **Vincular la cuenta del juego.** Quien conecta sin tener la cuenta vinculada ve un código en la pantalla de conexión y lo pega en Huddle Gamers. Si ya vinculó su cuenta de Cfx.re en Huddle, es miembro de tu comunidad y ha encendido «Que los servidores de FiveM de mis comunidades me reconozcan» (viene apagado; enseñar la cuenta en el perfil no basta), entra sin código. Si lo apaga, desvincula Cfx.re o sale de tu comunidad, Huddle borra al momento esos vínculos y vuelve a pedirle el código. El vínculo vale para los servidores de tu comunidad, no para los de otras: así ningún servidor puede hacerse pasar por alguien en otra comunidad.
@@ -21,7 +23,7 @@ El recurso se conecta **él** a Huddle Gamers por HTTPS (`PerformHttpRequest`), 
 ## Instalación
 
 1. En Huddle Gamers, abre tu comunidad, **Ajustes > Servidores de juego**, añade tu servidor de FiveM si aún no está y abre **Recurso de Huddle**. Pulsa **Crear la clave del recurso** y copia la línea que te enseña. Solo se enseña una vez.
-2. Copia la carpeta `huddle` dentro de `resources` en tu servidor.
+2. Descarga el zip de la última versión en https://github.com/huddlegamers/huddle-fivem/releases/latest, descomprímelo y copia la carpeta `huddle` dentro de `resources` en tu servidor. Si no hay ninguna versión publicada, usa **Code > Download ZIP** y copia la subcarpeta `huddle`, no `huddle-fivem-main` entera.
 3. Añade a `server.cfg`:
 
 ```cfg
@@ -44,7 +46,7 @@ Usa `set`, nunca `setr` ni `sets`: así la clave no se envía a los jugadores ni
 | `huddle_url` | `https://huddlegamers.com` | Dirección de Huddle Gamers. Solo `https://` (o `http://127.0.0.1` para pruebas) |
 | `huddle_idioma` | `es` | Idioma de los mensajes del juego: `es` o `en` |
 | `huddle_marco` | `auto` | Marco de roleplay: `auto`, `ninguno`, `esx`, `qbcore` o `qbox` |
-| `huddle_si_cae` | `cerrar` | Qué hacer si Huddle no responde **y** aún no hay lista guardada: `cerrar` (no entra nadie salvo el staff de la lista) o `abrir` (entra todo el mundo) |
+| `huddle_si_cae` | `cerrar` | Qué hacer si Huddle no responde **y** aún no hay lista guardada: `cerrar` (no entra nadie, ni el staff, hasta que Huddle responda por primera vez) o `abrir` (entra cualquiera). En cuanto hay lista guardada, decide la lista: mientras no caduca (7 días) entran quienes están en ella, y después solo su staff |
 | `huddle_esx_grupos` | `admin` | Solo con ESX: grupos de ESX que gestiona Huddle, del más alto al más bajo (por ejemplo `superadmin,admin`) |
 
 El resto se ajusta en Huddle, en **Recurso de Huddle**: qué puede hacer la clave, el rol de la lista blanca, los roles de staff, los grupos ACE, la prioridad, las plazas reservadas y los minutos de prioridad tras caerse.
@@ -53,7 +55,8 @@ El resto se ajusta en Huddle, en **Recurso de Huddle**: qué puede hacer la clav
 
 Para cada rol que elijas, el recurso ejecuta `add_principal identifier.license:… group.<nombre>` al entrar y `remove_principal` al salir o al cambiar el rol. Si el recurso se para o se reinicia (`restart huddle`, o se cae), al arrancar quita los grupos que había puesto y los vuelve a dar en unos segundos a quien sigue dentro y aún tiene el rol. Recomendaciones:
 
-- Usa grupos que **solo** gestione Huddle (por ejemplo `hg_policia`) y dales permisos en `server.cfg` (`add_ace group.hg_policia command.algo allow`).
+- Usa grupos que **solo** gestione Huddle (por ejemplo `hg_policia`) y dales en `server.cfg` solo los comandos que necesitan, uno a uno (`add_ace group.hg_policia command.algo allow`), no todos (`command`).
+- Quien tiene el permiso de gestionar la comunidad en Huddle decide qué rol da qué grupo. No asocies roles a grupos que no quieras delegar, como `admin` (`group.admin`), y no delegues nunca `add_ace`, `add_principal`, `exec`, `stop`, `ensure` ni `quit`.
 - No pongas esos mismos grupos a mano con `add_principal` en `server.cfg`: al salir el jugador, el recurso los quita.
 - Los nombres de grupo solo pueden tener minúsculas, números, `-` y `_`, hasta 32 caracteres. El recurso comprueba la licencia y el nombre antes de tocar la consola.
 
@@ -62,7 +65,7 @@ Para cada rol que elijas, el recurso ejecuta `add_principal identifier.license:�
 Los adaptadores están en `adaptadores/` y son pequeños a propósito:
 
 - **ninguno**: solo ACE.
-- **QBCore**: ACE y, al cambiar grupos, `QBCore.Commands.Refresh` para que se actualicen los comandos. Para los permisos de QBCore, usa grupos como `qbcore.admin` o da `add_ace group.hg_admin qbcore.admin allow`.
+- **QBCore**: ACE y, al cambiar grupos, `QBCore.Commands.Refresh` para que se actualicen los comandos. Los permisos de QBCore son grupos propios (`qbcore.god`, `qbcore.admin`, `qbcore.mod`): para que un grupo de Huddle los herede, usa `add_principal group.hg_mod qbcore.mod` (con `add_principal`, no con `add_ace`). Da todos los comandos de ese nivel a quien tenga el rol.
 - **Qbox**: Qbox ya comprueba los permisos con ACE; no hace falta nada más.
 - **ESX**: ACE y, si un grupo de `huddle_esx_grupos` está entre los del jugador, `xPlayer.setGroup()` con el más alto (o `user` si ya no tiene ninguno). Solo toca a jugadores cuyo grupo de ESX es `user` o uno de esa lista. ESX carga al jugador después de que entre: el grupo se pone al llegar `esx:playerLoaded` y, si ese aviso no llega, en el siguiente latido.
 - En **QBCore**, los comandos se refrescan cuando llega `QBCore:Server:PlayerLoaded`.
@@ -85,7 +88,7 @@ El recurso manda a Huddle la licencia de Rockstar (`license:`) y, si existe, el 
 
 - **«La clave no es válida»**: la clave se cambió o se desconectó el recurso en Huddle. Crea otra y cámbiala en `server.cfg`.
 - **«El recurso no puede cambiar grupos ACE»**: faltan las dos líneas `add_ace resource.huddle command.…` de la instalación.
-- **Nadie entra cuando Huddle no responde**: es la primera vez que arranca y aún no hay lista guardada. Espera a que se conecte una vez o pon `huddle_si_cae abrir` mientras tanto.
+- **Nadie entra cuando Huddle no responde**: es la primera vez que arranca y aún no hay lista guardada. Espera a que se conecte una vez o pon `huddle_si_cae abrir` mientras tanto, y vuelve a `cerrar` cuando funcione: con `abrir`, mientras no haya lista guardada, entra cualquiera.
 - **Alguien con el rol no entra cuando Huddle no responde**: nunca había entrado en este servidor con la cuenta vinculada, así que no está en la lista guardada. Entrará cuando Huddle vuelva.
 - **Huddle cae mientras alguien ve el código para vincular**: tras dos intentos sin respuesta, el recurso decide con la lista guardada en vez de esperar los 10 minutos del código.
 

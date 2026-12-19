@@ -2,6 +2,8 @@
 
 [Español](README.md)
 
+**Full guide, step by step and troubleshooting:** https://huddlegamers.com/en/help/fivem/step-by-step
+
 Open-source Lua server resource that connects your FiveM server to your Huddle Gamers community. With it:
 
 - **Link game accounts.** People who connect without a linked account see a code on the connection screen and paste it into Huddle Gamers. If they already linked their Cfx.re account on Huddle, are members of your community and have turned on “Let my communities' FiveM servers recognize me” (it starts off; showing the account on their profile isn't enough), they join without a code. If they turn it off, unlink Cfx.re or leave your community, Huddle deletes those links right away and asks them for the code again. The link works on your community's servers, not other communities', so no server can impersonate someone in another community.
@@ -21,7 +23,7 @@ The resource connects **to** Huddle Gamers over HTTPS (`PerformHttpRequest`) wit
 ## Installation
 
 1. On Huddle Gamers, open your community, **Settings > Game servers**, add your FiveM server if it isn't there yet and open **Huddle resource**. Select **Create resource key** and copy the line it shows. It's only shown once.
-2. Copy the `huddle` folder into your server's `resources`.
+2. Download the zip of the latest release from https://github.com/huddlegamers/huddle-fivem/releases/latest, unzip it and copy the `huddle` folder into your server's `resources`. If there's no release yet, use **Code > Download ZIP** and copy the `huddle` subfolder, not the whole `huddle-fivem-main` folder.
 3. Add to `server.cfg`:
 
 ```cfg
@@ -44,7 +46,7 @@ Use `set`, never `setr` or `sets`, so the key isn't sent to players or shown in 
 | `huddle_url` | `https://huddlegamers.com` | Huddle Gamers address. `https://` only (or `http://127.0.0.1` for testing) |
 | `huddle_idioma` | `es` | Language for in-game messages: `es` or `en` |
 | `huddle_marco` | `auto` | Roleplay framework: `auto`, `ninguno` (none), `esx`, `qbcore` or `qbox` |
-| `huddle_si_cae` | `cerrar` | What to do if Huddle isn't responding **and** there's no saved list yet: `cerrar` (only listed staff can join) or `abrir` (everyone joins) |
+| `huddle_si_cae` | `cerrar` | What to do if Huddle isn't responding **and** there's no saved list yet: `cerrar` (nobody gets in, not even staff, until Huddle responds for the first time) or `abrir` (anyone gets in). Once there's a saved list, the list decides: until it expires (7 days) the people on it can join, and after that only its staff |
 | `huddle_esx_grupos` | `admin` | ESX only: ESX groups Huddle manages, highest first (for example `superadmin,admin`) |
 
 Everything else is set on Huddle, under **Huddle resource**: what the key can do, the allowlist role, staff roles, ACE groups, priority, reserved slots and priority minutes after a drop.
@@ -53,7 +55,8 @@ Everything else is set on Huddle, under **Huddle resource**: what the key can do
 
 For each role you choose, the resource runs `add_principal identifier.license:… group.<name>` on join and `remove_principal` on leave or when the role changes. If the resource stops or restarts (`restart huddle`, or a crash), on start it removes the groups it had granted and grants them again within a few seconds to anyone still in who still has the role. Recommendations:
 
-- Use groups **only** Huddle manages (for example `hg_police`) and give them permissions in `server.cfg` (`add_ace group.hg_police command.something allow`).
+- Use groups **only** Huddle manages (for example `hg_police`) and give them in `server.cfg` only the commands they need, one by one (`add_ace group.hg_police command.something allow`), not all of them (`command`).
+- Whoever has the manage community permission on Huddle decides which role grants which group. Don't map roles to groups you don't want to delegate, such as `admin` (`group.admin`), and never delegate `add_ace`, `add_principal`, `exec`, `stop`, `ensure` or `quit`.
 - Don't also add those groups by hand with `add_principal` in `server.cfg`: the resource removes them when the player leaves.
 - Group names may only contain lowercase letters, numbers, `-` and `_`, up to 32 characters. The resource checks the license and the name before touching the console.
 
@@ -62,7 +65,7 @@ For each role you choose, the resource runs `add_principal identifier.license:�
 Adapters live in `adaptadores/` and are deliberately small:
 
 - **ninguno** (none): ACE only.
-- **QBCore**: ACE and, when groups change, `QBCore.Commands.Refresh` so commands update. For QBCore permissions, use groups like `qbcore.admin` or grant `add_ace group.hg_admin qbcore.admin allow`.
+- **QBCore**: ACE and, when groups change, `QBCore.Commands.Refresh` so commands update. QBCore permissions are its own groups (`qbcore.god`, `qbcore.admin`, `qbcore.mod`): to make a Huddle group inherit one, use `add_principal group.hg_mod qbcore.mod` (with `add_principal`, not `add_ace`). It gives everyone with the role all the commands of that level.
 - **Qbox**: Qbox already checks permissions with ACE; nothing else is needed.
 - **ESX**: ACE and, if one of the `huddle_esx_grupos` groups is among the player's, `xPlayer.setGroup()` with the highest one (or `user` if none is left). It only touches players whose ESX group is `user` or one in that list. ESX loads the player after they join: the group is set when `esx:playerLoaded` arrives and, if that event never comes, on the next heartbeat.
 - On **QBCore**, commands are refreshed when `QBCore:Server:PlayerLoaded` arrives.
@@ -85,7 +88,7 @@ The resource sends Huddle the Rockstar license (`license:`) and, if present, the
 
 - **“The key isn't valid”**: the key was changed or the resource was disconnected on Huddle. Create a new one and update `server.cfg`.
 - **“The resource can't change ACE groups”**: the two `add_ace resource.huddle command.…` lines from the installation are missing.
-- **Nobody can join when Huddle isn't responding**: it's the first start and there's no saved list yet. Wait for it to connect once, or set `huddle_si_cae abrir` in the meantime.
+- **Nobody can join when Huddle isn't responding**: it's the first start and there's no saved list yet. Wait for it to connect once, or set `huddle_si_cae abrir` in the meantime, and switch back to `cerrar` once it works: with `abrir`, while there's no saved list, anyone gets in.
 - **Someone with the role can't join when Huddle isn't responding**: they had never joined this server with a linked account, so they aren't on the saved list. They'll get in once Huddle is back.
 - **Huddle goes down while someone is looking at the link code**: after two attempts with no answer, the resource decides with the saved list instead of waiting out the code's 10 minutes.
 
