@@ -22,27 +22,40 @@ El recurso se conecta **él** a Huddle Gamers por HTTPS (`PerformHttpRequest`), 
 
 ## Instalación
 
-1. En Huddle Gamers, abre tu comunidad, **Ajustes > Servidores de juego**, añade tu servidor de FiveM si aún no está y abre **Recurso de Huddle**. Pulsa **Crear la clave del recurso** y copia la línea que te enseña. Solo se enseña una vez.
+1. En Huddle Gamers, abre tu comunidad, **Ajustes > Servidores de juego** y, si aún no está, añade tu servidor de FiveM con **Añadir y verificar** (solo el dueño de la comunidad, con la verificación en dos pasos activada). Abre **Recurso de Huddle**. Pulsa **Crear la clave del recurso** y copia la línea que te enseña. Solo se enseña una vez.
 2. Descarga el zip de la última versión en https://github.com/huddlegamers/huddle-fivem/releases/latest, descomprímelo y copia la carpeta `huddle` dentro de `resources` en tu servidor. Si no hay ninguna versión publicada, usa **Code > Download ZIP** y copia la subcarpeta `huddle`, no `huddle-fivem-main` entera.
 3. Añade a `server.cfg`:
 
 ```cfg
 set huddle_clave "hgfx.…"
+sets huddle_verificacion "hgv-…"
 ensure huddle
 
 add_ace resource.huddle command.add_principal allow
 add_ace resource.huddle command.remove_principal allow
 ```
 
-Usa `set`, nunca `setr` ni `sets`: así la clave no se envía a los jugadores ni sale en la lista de servidores.
+Usa `set`, nunca `setr` ni `sets`, para la clave: así no se envía a los jugadores ni sale en la lista de servidores. La línea de verificación, en cambio, va con `sets`, porque tiene que salir en los datos públicos del servidor; no es secreta y la puedes dejar a la vista.
 
-4. Reinicia el servidor. En Huddle, el recurso pasará a «conectado» en unos segundos.
+4. Reinicia el servidor. En Huddle, el recurso pasará a «conectado» en unos segundos. Pulsa **Comprobar** en «Demuestra que el servidor es tuyo».
+
+## Verificación de propiedad (desde la 1.2.0)
+
+Huddle solo enlaza un servidor con una comunidad si su dueño demuestra que es suyo, con dos pruebas:
+
+1. **La línea en `server.cfg`.** Huddle te da un testigo (`hgv-` y 20 letras y números). Con `sets huddle_verificacion "hgv-…"` sale en la lista de Cfx.re y en `/info.json`, y Huddle lo lee allí. Déjala puesta: se comprueba cada día.
+2. **El recurso en el mismo servidor.** El recurso lee su propia convar `huddle_verificacion` y la manda en cada latido por su enlace con la clave. Si coincide con la del listado, la clave, el código y la configuración son del mismo servidor.
+
+Con el sello **Verificado con Cfx.re**, además, la cuenta de Cfx.re que registró el servidor es la del dueño de la comunidad.
+
+Mientras el servidor no está verificado, el recurso no comprueba nada: deja entrar a todos y escribe en la consola «Este servidor aún no está verificado». Si se quita el servidor de la comunidad, el recurso escribe «Este servidor ya no está en ninguna comunidad de Huddle», deja de llamar a Huddle y también deja entrar a todos.
 
 ## Ajustes en `server.cfg`
 
 | Convar | Por defecto | Qué hace |
 |---|---|---|
 | `huddle_clave` | (vacía) | La clave del recurso. Sin ella, el recurso no se conecta |
+| `huddle_verificacion` | (vacío) | El testigo de verificación que te da Huddle. Va con `sets`, no con `set` |
 | `huddle_url` | `https://huddlegamers.com` | Dirección de Huddle Gamers. Solo `https://` (o `http://127.0.0.1` para pruebas) |
 | `huddle_idioma` | `es` | Idioma de los mensajes del juego: `es` o `en` |
 | `huddle_marco` | `auto` | Marco de roleplay: `auto`, `ninguno`, `esx`, `qbcore` o `qbox` |
@@ -87,6 +100,8 @@ El recurso manda a Huddle la licencia de Rockstar (`license:`) y, si existe, el 
 ## Problemas frecuentes
 
 - **«La clave no es válida»**: la clave se cambió o se desconectó el recurso en Huddle. Crea otra y cámbiala en `server.cfg`.
+- **«Este servidor aún no está verificado»**: falta `sets huddle_verificacion "hgv-…"` en `server.cfg`, o no has pulsado **Comprobar** en Huddle. Usa `sets` (no `set`) y reinicia.
+- **«Este servidor ya no está en ninguna comunidad de Huddle»**: se quitó de la comunidad, por ejemplo al llegar la verificación de propiedad. El dueño tiene que añadirlo otra vez y verificarlo; la clave vieja ya no vale.
 - **«El recurso no puede cambiar grupos ACE»**: faltan las dos líneas `add_ace resource.huddle command.…` de la instalación.
 - **Nadie entra cuando Huddle no responde**: es la primera vez que arranca y aún no hay lista guardada. Espera a que se conecte una vez o pon `huddle_si_cae abrir` mientras tanto, y vuelve a `cerrar` cuando funcione: con `abrir`, mientras no haya lista guardada, entra cualquiera.
 - **Alguien con el rol no entra cuando Huddle no responde**: nunca había entrado en este servidor con la cuenta vinculada, así que no está en la lista guardada. Entrará cuando Huddle vuelva.

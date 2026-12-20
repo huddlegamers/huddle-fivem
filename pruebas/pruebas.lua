@@ -618,5 +618,77 @@ prueba("tras reiniciar el recurso se quitan los grupos ACE que puso y vuelven a 
   igual(a.kvp["huddle:estado"], nil, "sin nadie dentro no queda nada guardado")
 end)
 
+local TESTIGO = "hgv-ABCD-EFGH-JKMN-PQRS-TUVW"
+
+local function impresosCon(a, texto)
+  local n = 0
+  for _, l in ipairs(a.impresos) do
+    if l:find(texto, 1, true) then n = n + 1 end
+  end
+  return n
+end
+
+prueba("el latido manda el testigo de huddle_verificacion por el enlace firmado y nada si falta o es raro", function()
+  local cuerpos = {}
+  local servidor = responder(function(c)
+    cuerpos[#cuerpos + 1] = c
+    return { v = 1, verificacion = "verificado", ajustes = {}, entradas = {} }
+  end)
+  local a = montar(servidor, { huddle_clave = CLAVE, huddle_url = "https://huddlegamers.com", sv_maxclients = "2", huddle_verificacion = "  " .. TESTIGO .. " " })
+  Arnes.avanzar(a, 1500)
+  verdad(#cuerpos >= 1, "hubo latido")
+  igual(cuerpos[1].testigo, TESTIGO, "testigo limpio")
+  verdad(cuerpos[1].latido ~= nil, "va con el latido")
+  local otros = {}
+  local b = montar(responder(function(c)
+    otros[#otros + 1] = c
+    return { v = 1, ajustes = {}, entradas = {} }
+  end), { huddle_clave = CLAVE, huddle_url = "https://huddlegamers.com", sv_maxclients = "2", huddle_verificacion = "hola; rm" })
+  Arnes.avanzar(b, 1500)
+  igual(otros[1].testigo, nil, "un valor raro no sale")
+end)
+
+prueba("sin verificar, el recurso avisa una vez en la consola y deja entrar a todos sin esperar", function()
+  local a = montar(responder(function() return { v = 1, verificacion = "pendiente", entradas = {} } end))
+  Arnes.avanzar(a, 1500)
+  igual(impresosCon(a, "aún no está verificado"), 1, table.concat(a.impresos, "|"))
+  local d = Arnes.conectar(a, 70100, { license = LIC_A })
+  Arnes.avanzar(a, 300)
+  verdad(d.hecho, "entra al momento")
+  igual(d.motivo, nil, "sin motivo de rechazo")
+  Arnes.avanzar(a, 30000)
+  igual(impresosCon(a, "aún no está verificado"), 1, "no repite el aviso")
+end)
+
+prueba("con la clave quitada (410) escribe el aviso, deja de mandar y deja entrar", function()
+  local veces = 0
+  local a = montar(function()
+    veces = veces + 1
+    return 410, "", {}
+  end)
+  Arnes.avanzar(a, 1500)
+  igual(impresosCon(a, "ya no está en ninguna comunidad de Huddle"), 1, table.concat(a.impresos, "|"))
+  local antes = veces
+  Arnes.avanzar(a, 60000)
+  igual(veces, antes, "no vuelve a llamar")
+  local d = Arnes.conectar(a, 70101, { license = LIC_B })
+  Arnes.avanzar(a, 300)
+  verdad(d.hecho and d.motivo == nil, "entra")
+end)
+
+prueba("al verificarse vuelve a comprobar las cuentas como siempre", function()
+  local verificado = false
+  local a = montar(responder(function(c)
+    if not verificado then return { v = 1, verificacion = "pendiente", entradas = {} } end
+    return { v = 1, verificacion = "verificado", ajustes = { exigir = true }, entradas = entradaDe(c, function(e) return { f = e.f, t = "fuera", motivo = "no_miembro" } end) }
+  end))
+  Arnes.avanzar(a, 1500)
+  verificado = true
+  Arnes.avanzar(a, 11000)
+  local d = Arnes.conectar(a, 70102, { license = LIC_C })
+  Arnes.avanzar(a, 3000)
+  verdad(d.hecho and d.motivo and d.motivo:find("comunidad", 1, true), tostring(d.motivo))
+end)
+
 io.write(string.format("\n%d pruebas, %d fallos\n", total, fallos))
 os.exit(fallos == 0 and 0 or 1)

@@ -24,6 +24,13 @@ local T = Huddle.textos(idioma)
 local clave = GetConvar("huddle_clave", "")
 local base = GetConvar("huddle_url", "https://huddlegamers.com"):gsub("/+$", "")
 local siCae = GetConvar("huddle_si_cae", "cerrar")
+local function testigo()
+  local t = GetConvar("huddle_verificacion", "")
+  if type(t) ~= "string" then return nil end
+  t = t:gsub("^%s+", ""):gsub("%s+$", "")
+  if #t < 5 or #t > 64 or not t:match("^hgv%-[%u%d%-]+$") then return nil end
+  return t
+end
 
 local function esLocal(url)
   return url:match("^http://127%.0%.0%.1[:/]") or url:match("^http://127%.0%.0%.1$") or url:match("^http://localhost[:/]") or url:match("^http://localhost$")
@@ -66,7 +73,10 @@ local estado = {
   frenoHasta = 0,
   reinicioEn = nil,
   latidoYa = false,
-  claveRechazada = false
+  claveRechazada = false,
+  sinVerificar = false,
+  avisoVerificar = false,
+  quitado = false
 }
 Huddle.estado = estado
 
@@ -213,8 +223,25 @@ local function jugadoresConCuenta()
   return r
 end
 
+local function fallarPendientes(ids, motivo)
+  for f in pairs(ids) do
+    local p = estado.pendientes[f]
+    if p and not p.respuesta then p.respuesta = { t = motivo } end
+  end
+end
+
 local function aplicarRespuesta(r, ids)
   if type(r) ~= "table" then return end
+  if r.verificacion == "pendiente" or r.verificacion == "sin_verificar" then
+    if not estado.avisoVerificar then print(T(r.verificacion == "pendiente" and "verificar_pendiente" or "verificar_perdida")) end
+    estado.avisoVerificar = true
+    estado.sinVerificar = true
+    fallarPendientes(ids, "sin_verificar")
+    return
+  elseif r.verificacion == "verificado" then
+    estado.sinVerificar = false
+    estado.avisoVerificar = false
+  end
   if type(r.ajustes) == "table" then
     estado.ajustes = {
       exigir = r.ajustes.exigir == true,
@@ -251,13 +278,6 @@ local function aplicarRespuesta(r, ids)
   if type(r.lista) == "table" then guardarLista(r.lista) end
 end
 
-local function fallarPendientes(ids, motivo)
-  for f in pairs(ids) do
-    local p = estado.pendientes[f]
-    if p and not p.respuesta then p.respuesta = { t = motivo } end
-  end
-end
-
 local function enviar(cuerpo, ids)
   local marca = {}
   estado.enEnvio = marca
@@ -272,6 +292,11 @@ local function enviar(cuerpo, ids)
         aplicarRespuesta(r, ids)
         return
       end
+    elseif codigo == 410 then
+      if not estado.quitado then print(T("quitado")) end
+      estado.quitado = true
+      fallarPendientes(ids, "quitado")
+      return
     elseif codigo == 401 then
       if not estado.claveRechazada then print(T("clave_mala")) end
       estado.claveRechazada = true
@@ -296,7 +321,7 @@ local function enviar(cuerpo, ids)
 end
 
 local function ronda()
-  if not valida or estado.enEnvio or GetGameTimer() < estado.frenoHasta then return end
+  if not valida or estado.quitado or estado.enEnvio or GetGameTimer() < estado.frenoHasta then return end
   local ahora = GetGameTimer()
   local cuerpo = { v = 1 }
   local entradas = {}
@@ -315,6 +340,7 @@ local function ronda()
     local jugadores = jugadoresConCuenta()
     cuerpo.latido = { reinicio = reinicioRestante(), cola = cola:total() }
     if #jugadores > 0 then cuerpo.latido.jugadores = jugadores end
+    cuerpo.testigo = testigo()
   end
   if ahora - estado.ultimaLista >= LISTA_MS then
     estado.ultimaLista = ahora
@@ -386,7 +412,17 @@ local function alConectar(_, _, deferrals)
     return
   end
   if type(fivem) ~= "string" or not fivem:match("^fivem:%d+$") then fivem = nil end
+  if estado.quitado or estado.sinVerificar then
+    Wait(0)
+    deferrals.done()
+    return
+  end
   local d = valida and consultar(f, licencia, fivem, nil) or { t = "sin_huddle" }
+  if d.t == "quitado" or d.t == "sin_verificar" then
+    Wait(0)
+    deferrals.done()
+    return
+  end
   local limite = GetGameTimer() + CODIGO_MAXIMO_MS
   local fallos = 0
   while d.t == "codigo" do

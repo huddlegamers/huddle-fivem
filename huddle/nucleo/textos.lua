@@ -23,7 +23,10 @@ local TEXTOS = {
     sin_clave = "[huddle] Falta la clave. Añade set huddle_clave \"...\" a server.cfg.",
     url_mala = "[huddle] huddle_url tiene que empezar por https://.",
     sin_permiso_ace = "[huddle] El recurso no puede cambiar grupos ACE. Añade a server.cfg: add_ace resource.{recurso} command.add_principal allow y add_ace resource.{recurso} command.remove_principal allow.",
-    sin_huddle_rp = "[huddle] Los avisos en el chat necesitan el ayudante Huddle RP. Instálalo en Huddle Gamers: Ajustes > Servidores de juego."
+    sin_huddle_rp = "[huddle] Los avisos en el chat necesitan el ayudante Huddle RP. Instálalo en Huddle Gamers: Ajustes > Servidores de juego.",
+    verificar_pendiente = "[huddle] Este servidor aún no está verificado. Pon en server.cfg la línea sets huddle_verificacion que te da Huddle Gamers, reinicia y pulsa «Comprobar» en Ajustes > Servidores de juego. Mientras tanto, el recurso deja entrar a todos sin comprobar nada.",
+    verificar_perdida = "[huddle] Este servidor ha dejado de estar verificado en Huddle Gamers. Vuelve a poner la línea sets huddle_verificacion en server.cfg y pulsa «Comprobar». Mientras tanto, el recurso deja entrar a todos sin comprobar nada.",
+    quitado = "[huddle] Este servidor ya no está en ninguna comunidad de Huddle. Su dueño debe añadirlo otra vez y verificarlo."
   },
   en = {
     comprobando = "Huddle Gamers: checking your account…",
@@ -47,7 +50,10 @@ local TEXTOS = {
     sin_clave = "[huddle] The key is missing. Add set huddle_clave \"...\" to server.cfg.",
     url_mala = "[huddle] huddle_url must start with https://.",
     sin_permiso_ace = "[huddle] The resource can't change ACE groups. Add to server.cfg: add_ace resource.{recurso} command.add_principal allow and add_ace resource.{recurso} command.remove_principal allow.",
-    sin_huddle_rp = "[huddle] Chat notices need the Huddle RP helper. Install it in Huddle Gamers: Settings > Game servers."
+    sin_huddle_rp = "[huddle] Chat notices need the Huddle RP helper. Install it in Huddle Gamers: Settings > Game servers.",
+    verificar_pendiente = "[huddle] This server isn't verified yet. Add the sets huddle_verificacion line Huddle Gamers gives you to server.cfg, restart and press \"Check\" in Settings > Game servers. Until then, the resource lets everyone in without checking anything.",
+    verificar_perdida = "[huddle] This server is no longer verified on Huddle Gamers. Put the sets huddle_verificacion line back in server.cfg and press \"Check\". Until then, the resource lets everyone in without checking anything.",
+    quitado = "[huddle] This server is no longer in any Huddle community. Its owner must add it again and verify it."
   }
 }
 

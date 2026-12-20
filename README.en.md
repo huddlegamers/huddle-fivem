@@ -22,27 +22,40 @@ The resource connects **to** Huddle Gamers over HTTPS (`PerformHttpRequest`) wit
 
 ## Installation
 
-1. On Huddle Gamers, open your community, **Settings > Game servers**, add your FiveM server if it isn't there yet and open **Huddle resource**. Select **Create resource key** and copy the line it shows. It's only shown once.
+1. On Huddle Gamers, open your community, **Settings > Game servers** and, if it isn't there yet, add your FiveM server with **Add and verify** (only the community owner, with two-step verification turned on). Open **Huddle resource**. Select **Create resource key** and copy the line it shows. It's only shown once.
 2. Download the zip of the latest release from https://github.com/huddlegamers/huddle-fivem/releases/latest, unzip it and copy the `huddle` folder into your server's `resources`. If there's no release yet, use **Code > Download ZIP** and copy the `huddle` subfolder, not the whole `huddle-fivem-main` folder.
 3. Add to `server.cfg`:
 
 ```cfg
 set huddle_clave "hgfx.…"
+sets huddle_verificacion "hgv-…"
 ensure huddle
 
 add_ace resource.huddle command.add_principal allow
 add_ace resource.huddle command.remove_principal allow
 ```
 
-Use `set`, never `setr` or `sets`, so the key isn't sent to players or shown in the server list.
+Use `set`, never `setr` or `sets`, for the key, so it isn't sent to players or shown in the server list. The verification line, on the other hand, goes with `sets`, because it has to show in the server's public data; it isn't secret and can stay visible.
 
-4. Restart the server. On Huddle, the resource switches to “connected” within a few seconds.
+4. Restart the server. On Huddle, the resource switches to “connected” within a few seconds. Press **Check** under “Prove the server is yours”.
+
+## Ownership check (from 1.2.0)
+
+Huddle only links a server to a community if its owner proves it's theirs, with two proofs:
+
+1. **The line in `server.cfg`.** Huddle gives you a token (`hgv-` and 20 letters and digits). With `sets huddle_verificacion "hgv-…"` it shows on the Cfx.re list and at `/info.json`, and Huddle reads it there. Leave it in place: it's checked every day.
+2. **The resource on the same server.** The resource reads its own `huddle_verificacion` convar and sends it with every heartbeat over its keyed link. If it matches the listing, the key, the code and the configuration belong to the same server.
+
+With the **Verified with Cfx.re** badge, the Cfx.re account that registered the server is also the community owner's.
+
+While the server isn't verified, the resource doesn't check anything: it lets everyone in and prints “This server isn't verified yet” in the console. If the server is removed from the community, the resource prints “This server is no longer in any Huddle community”, stops calling Huddle and also lets everyone in.
 
 ## Settings in `server.cfg`
 
 | Convar | Default | What it does |
 |---|---|---|
 | `huddle_clave` | (empty) | The resource key. Without it, the resource doesn't connect |
+| `huddle_verificacion` | (empty) | The verification token Huddle gives you. It goes with `sets`, not `set` |
 | `huddle_url` | `https://huddlegamers.com` | Huddle Gamers address. `https://` only (or `http://127.0.0.1` for testing) |
 | `huddle_idioma` | `es` | Language for in-game messages: `es` or `en` |
 | `huddle_marco` | `auto` | Roleplay framework: `auto`, `ninguno` (none), `esx`, `qbcore` or `qbox` |
@@ -87,6 +100,8 @@ The resource sends Huddle the Rockstar license (`license:`) and, if present, the
 ## Troubleshooting
 
 - **“The key isn't valid”**: the key was changed or the resource was disconnected on Huddle. Create a new one and update `server.cfg`.
+- **“This server isn't verified yet”**: `sets huddle_verificacion "hgv-…"` is missing from `server.cfg`, or you haven't pressed **Check** on Huddle. Use `sets` (not `set`) and restart.
+- **“This server is no longer in any Huddle community”**: it was removed from the community, for example when ownership checks arrived. The owner has to add it again and verify it; the old key no longer works.
 - **“The resource can't change ACE groups”**: the two `add_ace resource.huddle command.…` lines from the installation are missing.
 - **Nobody can join when Huddle isn't responding**: it's the first start and there's no saved list yet. Wait for it to connect once, or set `huddle_si_cae abrir` in the meantime, and switch back to `cerrar` once it works: with `abrir`, while there's no saved list, anyone gets in.
 - **Someone with the role can't join when Huddle isn't responding**: they had never joined this server with a linked account, so they aren't on the saved list. They'll get in once Huddle is back.

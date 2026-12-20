@@ -4,8 +4,8 @@ lua54 "yes"
 
 name "huddle"
 author "Huddle Gamers"
-description "Huddle Gamers: account linking, allowlist by role, ACE groups by role, priority queue, txAdmin restart countdown and server notices in the community chat"
-version "1.1.1"
+description "Huddle Gamers: server ownership check, account linking, allowlist by role, ACE groups by role, priority queue, txAdmin restart countdown and server notices in the community chat"
+version "1.2.0"
 license "MIT"
 repository "https://huddlegamers.com"
 
