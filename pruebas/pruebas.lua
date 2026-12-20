@@ -690,5 +690,283 @@ prueba("al verificarse vuelve a comprobar las cuentas como siempre", function()
   verdad(d.hecho and d.motivo and d.motivo:find("comunidad", 1, true), tostring(d.motivo))
 end)
 
+
+local ORDEN_PING = { id = "0123456789abcdef", tipo = "ping", d = "{}", e = 1765900000000, c = 1765900030000, firma = "a67d28550dc62fe8c51a435021455a0ddc6ede583043f64d38a73aa7acf9f0ab" }
+local ORDEN_ESTADO = { id = "fedcba9876543210", tipo = "estado", f = 7, hl = "6b561c5c", d = "{\"x\":1}", e = 1765900000000, c = 1765900030000, firma = "cef83d37c17e4baeebc3ab8df40dfabf9113c7adaeca4d31112893d1d0fddcaf" }
+
+local function copia(t)
+  local r = {}
+  for k, v in pairs(t) do r[k] = v end
+  return r
+end
+
+prueba("órdenes: la firma coincide con la del servidor y se rechazan las tocadas, repetidas, caducadas o de otro tipo", function()
+  dofile(RAIZ .. "/nucleo/sha256.lua")
+  dofile(RAIZ .. "/nucleo/ordenes.lua")
+  local ahora = 1765900005000
+  local vistas = {}
+  local lic = function(f) return f == 7 and LIC_A or LIC_B end
+  igual(Huddle.ordenes.comprobar("AbCdEfGhIjKl", VECTOR.hc, ORDEN_PING, ahora, vistas, lic), "valida", "ping")
+  igual(select(2, Huddle.ordenes.comprobar("AbCdEfGhIjKl", VECTOR.hc, ORDEN_PING, ahora, vistas, lic)), "repetida")
+  igual(Huddle.ordenes.comprobar("AbCdEfGhIjKl", VECTOR.hc, ORDEN_ESTADO, ahora, vistas, lic), "valida", "con objetivo")
+  igual(Huddle.ordenes.comprobar("AbCdEfGhIjKl", VECTOR.hc, ORDEN_ESTADO, ahora, {}, function() return LIC_B end), "objetivo_cambiado", "PS-04")
+  local tocada = copia(ORDEN_PING)
+  tocada.d = "{\"y\":2}"
+  igual(select(2, Huddle.ordenes.comprobar("AbCdEfGhIjKl", VECTOR.hc, tocada, ahora, {}, lic)), "firma", "datos tocados")
+  igual(select(2, Huddle.ordenes.comprobar("OtroServidor", VECTOR.hc, ORDEN_PING, ahora, {}, lic)), "firma", "otro servidor")
+  igual(Huddle.ordenes.comprobar("AbCdEfGhIjKl", VECTOR.hc, ORDEN_PING, 1765900030001, {}, lic), "caducada", "PS-03 con más de 30 s")
+  local larga = copia(ORDEN_PING)
+  larga.id = "1111111111111111"
+  larga.c = larga.e + 3600000
+  larga.firma = Huddle.hmac(VECTOR.hc, Huddle.ordenes.texto("AbCdEfGhIjKl", larga))
+  igual(Huddle.ordenes.comprobar("AbCdEfGhIjKl", VECTOR.hc, larga, ahora, {}, lic), "caducada", "vida de más de 30 s")
+  local rara = copia(ORDEN_PING)
+  rara.id = "2222222222222222"
+  rara.tipo = "expulsar_todos"
+  rara.firma = Huddle.hmac(VECTOR.hc, Huddle.ordenes.texto("AbCdEfGhIjKl", rara))
+  igual(select(2, Huddle.ordenes.comprobar("AbCdEfGhIjKl", VECTOR.hc, rara, ahora, {}, lic)), "tipo", "PS-05 aunque venga firmada")
+  local vieja = { ["3333333333333333"] = ahora - 1 }
+  Huddle.ordenes.comprobar("AbCdEfGhIjKl", VECTOR.hc, ORDEN_PING, ahora, vieja, lic)
+  igual(vieja["3333333333333333"], nil, "las vistas de más de 2 min se olvidan")
+end)
+
+local BILLETE = "AbCdEfGhIjKl.1765900030000." .. string.rep("b", 43) .. "." .. string.rep("c", 43)
+
+local function servidorEnlace(extra)
+  extra = extra or {}
+  return function(p)
+    if p.url:find("/v2/billete", 1, true) then
+      if extra.billete then return extra.billete(p) end
+      return 200, Arnes.json.encode({ v = 1, billete = BILLETE, ruta = "/api/fivem/recurso/v2/enlace", modo = "normal" })
+    end
+    if extra.lote then return extra.lote(p) end
+    return 200, Arnes.json.encode({ v = 1, verificacion = "verificado", ajustes = { exigir = false }, entradas = entradaDe(p.cuerpo, function(e) return { f = e.f, t = "dentro", usuario = "01JUSUARIOAAAA", staff = false, prioridad = 0, grupos = {} } end) })
+  end
+end
+
+local function montarEnlace(extra, convars)
+  local a = montar(servidorEnlace(extra), convars)
+  local en = { urls = {}, billetes = {}, enviados = {}, esperas = {}, caidos = 0 }
+  AddEventHandler("huddle:enlace:abrir", function(url, billete)
+    en.urls[#en.urls + 1] = url
+    en.billetes[#en.billetes + 1] = billete
+  end)
+  AddEventHandler("huddle:enlace:enviar", function(t) en.enviados[#en.enviados + 1] = Arnes.json.decode(t) end)
+  AddEventHandler("huddle:enlace:esperar", function(ms) en.esperas[#en.esperas + 1] = ms end)
+  AddEventHandler("huddle:enlace:caido", function() en.caidos = en.caidos + 1 end)
+  return a, en
+end
+
+local function abrirEnlace(a, en)
+  Arnes.disparar(a, "huddle:enlace:billete", nil)
+  Arnes.avanzar(a, 100)
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "abierto")
+end
+
+local function lotes(en)
+  local r = {}
+  for _, m in ipairs(en.enviados) do
+    if m.t == "lote" then r[#r + 1] = m end
+  end
+  return r
+end
+
+local function contestar(a, en, desde, fn)
+  local l = lotes(en)
+  for i = desde, #l do
+    local c = fn and fn(l[i].c) or { v = 1, verificacion = "verificado", ajustes = { exigir = false }, entradas = entradaDe(l[i].c, function(e) return { f = e.f, t = "dentro", usuario = "01JUSUARIOAAAA", staff = false, prioridad = 0, grupos = {} } end) }
+    Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "r", n = l[i].n, c = c }))
+  end
+  return #l
+end
+
+local function peticionesA(a, trozo)
+  local n = 0
+  for _, p in ipairs(a.peticiones) do
+    if p.url:find(trozo, 1, true) then n = n + 1 end
+  end
+  return n
+end
+
+prueba("enlace: pide el billete con la clave y abre el WebSocket con el billete, nunca con la clave", function()
+  local a, en = montarEnlace()
+  abrirEnlace(a, en)
+  igual(peticionesA(a, "/v2/billete"), 1, "billete")
+  igual(a.peticiones[1].cabeceras["Authorization"], "Bearer " .. CLAVE, "clave en la cabecera")
+  igual(en.urls[1], "wss://huddlegamers.com/api/fivem/recurso/v2/enlace", "sin billete en la dirección")
+  igual(en.billetes[1], BILLETE, "el billete va aparte, para la cabecera del enlace")
+  verdad(not en.urls[1]:find(CLAVE, 1, true), "la clave no va en la dirección")
+end)
+
+prueba("enlace: contra un Huddle sin enlace (404) espera 5, 10, 20, 40 y 60 min, y vuelve a 5 min al abrir", function()
+  local codigo = 404
+  local a, en = montarEnlace({ billete = function()
+    if codigo == 404 then return 404, Arnes.json.encode({ error = "no_existe" }) end
+    return 200, Arnes.json.encode({ v = 1, billete = BILLETE, ruta = "/api/fivem/recurso/v2/enlace", modo = "normal" })
+  end })
+  for _ = 1, 6 do
+    Arnes.disparar(a, "huddle:enlace:billete", nil)
+    Arnes.avanzar(a, 100)
+  end
+  igual(table.concat(en.esperas, ","), "300000,600000,1200000,2400000,3600000,3600000")
+  codigo = 200
+  Arnes.disparar(a, "huddle:enlace:billete", nil)
+  Arnes.avanzar(a, 100)
+  igual(#en.urls, 1, "abre al volver el enlace")
+  codigo = 404
+  Arnes.disparar(a, "huddle:enlace:billete", nil)
+  Arnes.avanzar(a, 100)
+  igual(en.esperas[#en.esperas], 300000, "la cuenta vuelve a empezar")
+end)
+
+prueba("enlace: un billete con forma rara no abre nada", function()
+  local a, en = montarEnlace({ billete = function() return 200, Arnes.json.encode({ v = 1, billete = "AbCdEfGhIjKl." .. string.rep("b", 43), ruta = "/api/fivem/recurso/v2/enlace" }) end })
+  Arnes.disparar(a, "huddle:enlace:billete", nil)
+  Arnes.avanzar(a, 100)
+  igual(#en.urls, 0)
+end)
+
+prueba("enlace: la espera de Huddle por ritmo vuelve a mandar las entradas más tarde, sin cerrar el enlace", function()
+  local a, en = montarEnlace()
+  abrirEnlace(a, en)
+  Arnes.avanzar(a, 1500)
+  local l = lotes(en)
+  igual(#l, 1, "primer latido")
+  Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "r", n = l[1].n, e = "espera", s = 5 }))
+  local d = Arnes.conectar(a, 5, { license = LIC_A })
+  Arnes.avanzar(a, 3000)
+  igual(#lotes(en), 1, "nada durante la espera")
+  Arnes.avanzar(a, 9000)
+  igual(en.caidos, 0, "el enlace sigue")
+  verdad(#lotes(en) >= 2, "la entrada sale tras la espera")
+  igual(lotes(en)[#lotes(en)].c.entradas[1].licencia, LIC_A)
+  verdad(d ~= nil, "conexión en curso")
+  Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "espera", s = 5 }))
+  igual(en.caidos, 0, "sigue tras la espera suelta")
+end)
+
+prueba("enlace: entradas al momento, latido a los 60 s solo si cambió, repaso a los 2 min y nada por HTTPS", function()
+  local a, en = montarEnlace()
+  abrirEnlace(a, en)
+  local antes = peticionesA(a, "/v1/lote")
+  Arnes.avanzar(a, 1500)
+  igual(#lotes(en), 1, "primer latido al abrir")
+  verdad(lotes(en)[1].c.latido ~= nil, "lleva latido")
+  local hechos = contestar(a, en, 1)
+  Arnes.avanzar(a, 30000)
+  igual(#lotes(en), hechos, "sin cambios no manda nada")
+  local d = Arnes.conectar(a, 5, { license = LIC_A })
+  Arnes.avanzar(a, 1100)
+  local l = lotes(en)
+  igual(#l, hechos + 1, "la entrada va al momento")
+  igual(l[#l].c.entradas[1].licencia, LIC_A)
+  verdad(l[#l].c.latido == nil, "la entrada no arrastra el latido")
+  hechos = contestar(a, en, hechos + 1)
+  Arnes.avanzar(a, 1000)
+  verdad(d.hecho and d.motivo == nil, "entra")
+  Arnes.unir(a, 5, 5)
+  Arnes.avanzar(a, 20000)
+  igual(#lotes(en), hechos, "el cambio espera a los 60 s")
+  Arnes.avanzar(a, 10000)
+  l = lotes(en)
+  igual(#l, hechos + 1, "latido con el cambio")
+  igual(l[#l].c.latido.jugadores[1][2], "01JUSUARIOAAAA")
+  hechos = contestar(a, en, hechos + 1)
+  Arnes.avanzar(a, 100000)
+  igual(#lotes(en), hechos, "sin cambios no hay latido antes del repaso")
+  Arnes.avanzar(a, 25000)
+  igual(#lotes(en), hechos + 1, "repaso a los 2 min")
+  igual(peticionesA(a, "/v1/lote"), antes, "nada por HTTPS con el enlace abierto")
+end)
+
+prueba("enlace: si no responde en 8 s vuelve solo a HTTPS antes de 15 s y la entrada pasa (PS-02)", function()
+  local https = 0
+  local a, en = montarEnlace({ lote = function(p)
+    https = https + 1
+    return 200, Arnes.json.encode({ v = 1, verificacion = "verificado", ajustes = { exigir = false }, entradas = entradaDe(p.cuerpo, function(e) return { f = e.f, t = "dentro", usuario = nil, staff = false, prioridad = 0, grupos = {} } end) })
+  end })
+  abrirEnlace(a, en)
+  Arnes.avanzar(a, 1500)
+  contestar(a, en, 1)
+  https = 0
+  local d = Arnes.conectar(a, 6, { license = LIC_B })
+  Arnes.avanzar(a, 9000)
+  igual(en.caidos, 1, "avisa al enlace de que se cae")
+  igual(https, 0, "aún no")
+  Arnes.avanzar(a, 3000)
+  verdad(https >= 1, "pasa a HTTPS")
+  verdad(d.hecho and d.motivo == nil, "la entrada pasa por HTTPS sin esperar más")
+  Arnes.avanzar(a, 11000)
+  verdad(https >= 2, "y sigue con el latido de 10 s")
+end)
+
+prueba("enlace: el modo ahorro de Huddle alarga el latido a 5 min", function()
+  local a, en = montarEnlace()
+  abrirEnlace(a, en)
+  Arnes.avanzar(a, 1500)
+  local hechos = contestar(a, en, 1)
+  Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "modo", m = "ahorro", lote = 300000, refresco = 600000 }))
+  Arnes.disparar(a, "txAdmin:events:announcement", "", { author = "txAdmin", message = "hola" })
+  Arnes.avanzar(a, 1100)
+  hechos = contestar(a, en, hechos + 1)
+  Arnes.conectar(a, 8, { license = LIC_C })
+  Arnes.avanzar(a, 1100)
+  hechos = contestar(a, en, hechos + 1)
+  Arnes.avanzar(a, 1000)
+  Arnes.unir(a, 8, 8)
+  Arnes.avanzar(a, 200000)
+  igual(#lotes(en), hechos, "nada antes de los 5 min")
+  Arnes.avanzar(a, 110000)
+  igual(#lotes(en), hechos + 1, "latido a los 5 min")
+end)
+
+prueba("enlace: la orden ping responde hecho, la tocada se rechaza y se apunta en la consola", function()
+  local a, en = montarEnlace()
+  abrirEnlace(a, en)
+  Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "orden", o = ORDEN_PING }))
+  local function resultados()
+    local r = {}
+    for _, m in ipairs(en.enviados) do
+      if m.t == "resultado" then r[#r + 1] = m end
+    end
+    return r
+  end
+  igual(resultados()[1].estado, "hecho")
+  igual(resultados()[1].detalle, "pong")
+  local tocada = copia(ORDEN_PING)
+  tocada.id = "9999999999999999"
+  Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "orden", o = tocada }))
+  igual(resultados()[2].estado, "rechazada")
+  local visto = false
+  for _, l in ipairs(a.impresos) do
+    if l:find("Orden de Huddle rechazada", 1, true) then visto = true end
+  end
+  verdad(visto, "consola")
+  a.jugadores[7] = { ids = { license = LIC_B }, vivo = true }
+  Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "orden", o = ORDEN_ESTADO }))
+  igual(resultados()[3].estado, "objetivo_cambiado", "PS-04")
+end)
+
+prueba("enlace: otro recurso no puede meter respuestas ni órdenes, y con huddle_enlace http no se pide billete", function()
+  local a, en = montarEnlace()
+  abrirEnlace(a, en)
+  a.invocador = "otro"
+  Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "orden", o = ORDEN_PING }))
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "cerrado")
+  a.invocador = nil
+  igual(#en.enviados, 0, "sin resultado")
+  local b = montarEnlace(nil, { huddle_clave = CLAVE, huddle_url = "https://huddlegamers.com", sv_maxclients = "2", huddle_enlace = "http" })
+  Arnes.disparar(b, "huddle:enlace:billete", nil)
+  igual(peticionesA(b, "/v2/billete"), 0, "con http no hay billete")
+end)
+
+prueba("enlace: sin verificar o con la clave rechazada no pide billete y espera 5 min", function()
+  local a, en = montarEnlace({ billete = function() return 409, Arnes.json.encode({ error = "sin_verificar" }) end })
+  Arnes.disparar(a, "huddle:enlace:billete", nil)
+  Arnes.avanzar(a, 100)
+  igual(en.esperas[1], 300000)
+  igual(#en.urls, 0)
+end)
+
 io.write(string.format("\n%d pruebas, %d fallos\n", total, fallos))
 os.exit(fallos == 0 and 0 or 1)

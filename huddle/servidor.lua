@@ -4,6 +4,11 @@ local RECURSO = GetCurrentResourceName()
 local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
+local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
+local VERSION = "1.3.0"
+local ENLACE_PAUSA_MS = 300000
+local SIN_ENLACE_MIN_MS = 300000
+local SIN_ENLACE_MAX_MS = 3600000
 local ESPERA_RESPUESTA_MS = 8000
 local LATIDO_MS = 10000
 local LISTA_MS = 600000
@@ -24,6 +29,7 @@ local T = Huddle.textos(idioma)
 local clave = GetConvar("huddle_clave", "")
 local base = GetConvar("huddle_url", "https://huddlegamers.com"):gsub("/+$", "")
 local siCae = GetConvar("huddle_si_cae", "cerrar")
+local conEnlace = GetConvar("huddle_enlace", "auto") ~= "http"
 local function testigo()
   local t = GetConvar("huddle_verificacion", "")
   if type(t) ~= "string" then return nil end
@@ -76,7 +82,9 @@ local estado = {
   claveRechazada = false,
   sinVerificar = false,
   avisoVerificar = false,
-  quitado = false
+  quitado = false,
+  enlace = { listo = false, n = 0, lote = 60000, refresco = 120000, firma = nil, billete = false, sinRuta = 0 },
+  ordenesVistas = {}
 }
 Huddle.estado = estado
 
@@ -278,38 +286,44 @@ local function aplicarRespuesta(r, ids)
   if type(r.lista) == "table" then guardarLista(r.lista) end
 end
 
-local function enviar(cuerpo, ids)
+local function tratarRespuesta(codigo, r, cabeceras, ids)
+  if codigo == 200 and type(r) == "table" then
+    estado.claveRechazada = false
+    aplicarRespuesta(r, ids)
+    return
+  elseif codigo == 410 then
+    if not estado.quitado then print(T("quitado")) end
+    estado.quitado = true
+    fallarPendientes(ids, "quitado")
+    return
+  elseif codigo == 401 then
+    if not estado.claveRechazada then print(T("clave_mala")) end
+    estado.claveRechazada = true
+  elseif codigo == 429 then
+    local espera = tonumber(type(cabeceras) == "table" and (cabeceras["Retry-After"] or cabeceras["retry-after"]) or nil) or 2
+    estado.frenoHasta = GetGameTimer() + math.min(espera, 60) * 1000
+    for f in pairs(ids) do
+      local p = estado.pendientes[f]
+      if p then p.enviada = false end
+    end
+    return
+  end
+  fallarPendientes(ids, "sin_huddle")
+end
+
+local function enviarHttps(cuerpo, ids)
   local marca = {}
   estado.enEnvio = marca
   local enviado = GetGameTimer()
   PerformHttpRequest(base .. RUTA_LOTE, function(codigo, texto, cabeceras)
     if estado.enEnvio ~= marca then return end
     estado.enEnvio = nil
+    local r = nil
     if codigo == 200 then
-      local ok, r = pcall(json.decode, texto or "")
-      if ok then
-        estado.claveRechazada = false
-        aplicarRespuesta(r, ids)
-        return
-      end
-    elseif codigo == 410 then
-      if not estado.quitado then print(T("quitado")) end
-      estado.quitado = true
-      fallarPendientes(ids, "quitado")
-      return
-    elseif codigo == 401 then
-      if not estado.claveRechazada then print(T("clave_mala")) end
-      estado.claveRechazada = true
-    elseif codigo == 429 then
-      local espera = tonumber(type(cabeceras) == "table" and (cabeceras["Retry-After"] or cabeceras["retry-after"]) or nil) or 2
-      estado.frenoHasta = GetGameTimer() + math.min(espera, 60) * 1000
-      for f in pairs(ids) do
-        local p = estado.pendientes[f]
-        if p then p.enviada = false end
-      end
-      return
+      local ok, d = pcall(json.decode, texto or "")
+      if ok then r = d else codigo = 0 end
     end
-    fallarPendientes(ids, "sin_huddle")
+    tratarRespuesta(codigo, r, cabeceras, ids)
   end, "POST", json.encode(cuerpo), { ["Content-Type"] = "application/json", ["Authorization"] = "Bearer " .. clave })
   CreateThread(function()
     Wait(ESPERA_RESPUESTA_MS)
@@ -318,6 +332,151 @@ local function enviar(cuerpo, ids)
       fallarPendientes(ids, "sin_huddle")
     end
   end)
+end
+
+local function enlaceCaido()
+  if not estado.enlace.listo then return end
+  estado.enlace.listo = false
+  TriggerEvent("huddle:enlace:caido")
+end
+
+local function enviarEnlace(cuerpo, ids)
+  estado.enlace.n = estado.enlace.n % 2147483647 + 1
+  local marca = { n = estado.enlace.n, ids = ids }
+  estado.enEnvio = marca
+  local enviado = GetGameTimer()
+  TriggerEvent("huddle:enlace:enviar", json.encode({ t = "lote", n = marca.n, c = cuerpo }))
+  CreateThread(function()
+    Wait(ESPERA_RESPUESTA_MS)
+    if estado.enEnvio == marca and GetGameTimer() - enviado >= ESPERA_RESPUESTA_MS then
+      estado.enEnvio = nil
+      for f in pairs(ids) do
+        local p = estado.pendientes[f]
+        if p and not p.respuesta then p.enviada = false end
+      end
+      if cuerpo.latido then estado.latidoYa = true end
+      enlaceCaido()
+    end
+  end)
+end
+
+local function enviar(cuerpo, ids)
+  if estado.enlace.listo then enviarEnlace(cuerpo, ids) else enviarHttps(cuerpo, ids) end
+end
+
+local CODIGOS_ENLACE = { quitado = 410, credencial = 401, espera = 429 }
+
+local function atenderOrden(o)
+  if type(o) ~= "table" or type(o.id) ~= "string" or #o.id ~= 16 or not o.id:match("^%x+$") then return end
+  local resultado, motivo = Huddle.ordenes.comprobar(servidorId, huellaClave, o, os.time() * 1000, estado.ordenesVistas, function(f) return GetPlayerIdentifierByType(f, "license") end)
+  local detalle = nil
+  if resultado == "valida" then
+    resultado = "hecho"
+    if o.tipo == "ping" then
+      detalle = "pong"
+    else
+      detalle = json.encode({ v = VERSION, jugadores = GetNumPlayerIndices(), verificado = not estado.sinVerificar })
+    end
+  else
+    print(T("orden_rechazada", { tipo = type(o.tipo) == "string" and o.tipo:sub(1, 32) or "?", motivo = motivo or resultado }))
+  end
+  TriggerEvent("huddle:enlace:enviar", json.encode({ t = "resultado", id = o.id, estado = resultado, detalle = detalle }))
+end
+
+local function recibirEnlace(texto)
+  local ok, m = pcall(json.decode, texto)
+  if not ok or type(m) ~= "table" then return end
+  if m.t == "r" then
+    local marca = estado.enEnvio
+    if type(marca) ~= "table" or marca.n ~= m.n then return end
+    estado.enEnvio = nil
+    if type(m.c) == "table" then
+      tratarRespuesta(200, m.c, nil, marca.ids)
+    else
+      local s = math.tointeger(m.s)
+      tratarRespuesta(CODIGOS_ENLACE[m.e] or 0, nil, s and s > 0 and { ["retry-after"] = tostring(s) } or nil, marca.ids)
+    end
+  elseif m.t == "espera" then
+    local s = math.tointeger(m.s)
+    if s and s > 0 then estado.frenoHasta = GetGameTimer() + math.min(s, 60) * 1000 end
+  elseif m.t == "modo" then
+    local lote, refresco = math.tointeger(m.lote), math.tointeger(m.refresco)
+    if lote and lote >= 10000 and lote <= 3600000 then estado.enlace.lote = lote end
+    if refresco and refresco >= 10000 and refresco <= 3600000 then estado.enlace.refresco = refresco end
+  elseif m.t == "orden" then
+    atenderOrden(m.o)
+  end
+end
+
+local function pedirBillete()
+  if not valida or not conEnlace or estado.quitado or estado.enlace.billete then return end
+  if estado.claveRechazada or estado.sinVerificar then
+    TriggerEvent("huddle:enlace:esperar", ENLACE_PAUSA_MS)
+    return
+  end
+  estado.enlace.billete = true
+  PerformHttpRequest(base .. RUTA_BILLETE, function(codigo, texto, cabeceras)
+    estado.enlace.billete = false
+    if codigo == 200 then
+      local ok, r = pcall(json.decode, texto or "")
+      if ok and type(r) == "table" and type(r.billete) == "string" and #r.billete <= 160 and r.billete:match("^[%w_%-]+%.%d+%.[%w_%-]+%.[%w_%-]+$") and type(r.ruta) == "string" and r.ruta:match("^/api/fivem/recurso/v2/[%w]+$") then
+        estado.enlace.sinRuta = 0
+        TriggerEvent("huddle:enlace:abrir", base:gsub("^http", "ws") .. r.ruta, r.billete)
+        return
+      end
+    elseif codigo == 404 then
+      local n = math.min(estado.enlace.sinRuta, 4)
+      estado.enlace.sinRuta = estado.enlace.sinRuta + 1
+      TriggerEvent("huddle:enlace:esperar", math.min(SIN_ENLACE_MAX_MS, SIN_ENLACE_MIN_MS << n))
+      return
+    elseif codigo == 410 then
+      if not estado.quitado then print(T("quitado")) end
+      estado.quitado = true
+      return
+    elseif codigo == 429 then
+      local espera = tonumber(type(cabeceras) == "table" and (cabeceras["Retry-After"] or cabeceras["retry-after"]) or nil) or 60
+      TriggerEvent("huddle:enlace:esperar", math.min(espera, 3600) * 1000)
+      return
+    elseif codigo == 401 or codigo == 409 then
+      TriggerEvent("huddle:enlace:esperar", ENLACE_PAUSA_MS)
+      return
+    end
+    TriggerEvent("huddle:enlace:esperar", 0)
+  end, "POST", json.encode({ v = 1, version = VERSION }), { ["Content-Type"] = "application/json", ["Authorization"] = "Bearer " .. clave })
+end
+
+local function delEnlace(fn)
+  return function(...)
+    local quien = GetInvokingResource and GetInvokingResource() or nil
+    if quien ~= nil and quien ~= RECURSO then return end
+    if not conEnlace then return end
+    fn(...)
+  end
+end
+
+AddEventHandler("huddle:enlace:billete", delEnlace(pedirBillete))
+AddEventHandler("huddle:enlace:recibido", delEnlace(function(texto)
+  if type(texto) == "string" and #texto <= 131072 then recibirEnlace(texto) end
+end))
+AddEventHandler("huddle:enlace:estado", delEnlace(function(que)
+  if que == "abierto" then
+    estado.enlace.listo = true
+    estado.enlace.firma = nil
+    estado.latidoYa = true
+  elseif que == "cerrado" or que == "sin_ws" then
+    estado.enlace.listo = false
+    if que == "sin_ws" then print(T("enlace_sin_ws")) end
+  end
+end))
+
+local function firmaLatido(jugadores)
+  local partes = {}
+  for _, par in ipairs(jugadores) do partes[#partes + 1] = tostring(par[1]) .. ":" .. tostring(par[2]) end
+  table.sort(partes)
+  partes[#partes + 1] = tostring(estado.reinicioEn)
+  partes[#partes + 1] = tostring(cola:total())
+  partes[#partes + 1] = tostring(testigo())
+  return table.concat(partes, ",")
 end
 
 local function ronda()
@@ -334,10 +493,20 @@ local function ronda()
     end
   end
   if #entradas > 0 then cuerpo.entradas = entradas end
-  if estado.latidoYa or ahora - estado.ultimoLatido >= LATIDO_MS then
+  local porEnlace = estado.enlace.listo
+  local jugadores = jugadoresConCuenta()
+  local firma = porEnlace and firmaLatido(jugadores) or nil
+  local desde = ahora - estado.ultimoLatido
+  local toca
+  if porEnlace then
+    toca = estado.latidoYa or (firma ~= estado.enlace.firma and desde >= estado.enlace.lote) or desde >= estado.enlace.refresco
+  else
+    toca = estado.latidoYa or desde >= LATIDO_MS
+  end
+  if toca then
     estado.ultimoLatido = ahora
     estado.latidoYa = false
-    local jugadores = jugadoresConCuenta()
+    estado.enlace.firma = firma
     cuerpo.latido = { reinicio = reinicioRestante(), cola = cola:total() }
     if #jugadores > 0 then cuerpo.latido.jugadores = jugadores end
     cuerpo.testigo = testigo()
@@ -351,7 +520,7 @@ local function ronda()
     while #estado.avisos > 0 and #avisos < AVISOS_POR_LOTE do avisos[#avisos + 1] = table.remove(estado.avisos, 1) end
     cuerpo.avisos = avisos
   end
-  if #estado.movimientos > 0 and ahora - estado.ultimosMovimientos >= MOVIMIENTOS_MS then
+  if #estado.movimientos > 0 and ahora - estado.ultimosMovimientos >= (porEnlace and math.max(MOVIMIENTOS_MS, estado.enlace.lote) or MOVIMIENTOS_MS) then
     estado.ultimosMovimientos = ahora
     cuerpo.movimientos = estado.movimientos
     estado.movimientos = {}

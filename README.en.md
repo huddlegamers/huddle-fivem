@@ -9,7 +9,7 @@ Open-source Lua server resource that connects your FiveM server to your Huddle G
 - **Link game accounts.** People who connect without a linked account see a code on the connection screen and paste it into Huddle Gamers. If they already linked their Cfx.re account on Huddle, are members of your community and have turned on “Let my communities' FiveM servers recognize me” (it starts off; showing the account on their profile isn't enough), they join without a code. If they turn it off, unlink Cfx.re or leave your community, Huddle deletes those links right away and asks them for the code again. The link works on your community's servers, not other communities', so no server can impersonate someone in another community.
 - **Allowlist by role.** Only people with the role you choose in the community can join. Everyone else gets a message telling them what's missing.
 - **If Huddle isn't responding**, the resource uses the last good saved list (signed by Huddle). That list only includes people who have already joined **that** server with a linked account: a member with the role who has never joined can't get in until Huddle is back. Staff on the list always get in, even if the list has expired.
-- **Roles to ACE groups.** Each Huddle role can grant an in-game group (`group.hg_police`, `group.hg_ems`…). If you change someone's role on Huddle, the group changes within about 10 seconds, without reconnecting.
+- **Roles to ACE groups.** Each Huddle role can grant an in-game group (`group.hg_police`, `group.hg_ems`…). If you change someone's role on Huddle, the group changes within about 10 seconds (about 2 minutes with the live link), without reconnecting.
 - **Priority queue by role**, with reserved slots for staff and a few minutes of priority for people who drop.
 - **txAdmin restart countdown** in the community sidebar on Huddle.
 - **Chat notices with Huddle RP.** txAdmin notices (scheduled or cancelled restart, shutdown, bans, kicks, warnings and announcements) and server joins and leaves, grouped every 2 minutes, show up in the channels you pick in your community.
@@ -19,6 +19,8 @@ Huddle Gamers is a tool for your community: the resource doesn't sell advantages
 ## How it works
 
 The resource connects **to** Huddle Gamers over HTTPS (`PerformHttpRequest`) with a key from your community. Huddle never connects to your server, so no ports need opening and it doesn't run into FXServer's limits. Requests are batched: at most one per second, carrying every new connection from that second, plus a heartbeat every 10 seconds with linked players and a signed list every 10 minutes.
+
+**Live link (from 1.3.0).** If the server is verified, the resource also opens an outgoing WebSocket to Huddle (`enlace.js`). To open it, it asks over HTTPS, with the key, for a single-use ticket that lasts 30 seconds and sends it in the WebSocket `Authorization` header: neither the key nor the ticket goes in the address. It runs on Node 22 (`node_version "22"` in `fxmanifest.lua`). If Huddle asks it to wait (`espera`), it holds back what it sends; if Huddle closes with 4008 (too many messages in a row) it tries again after at least a minute, and with 4029 (daily cap) after at least an hour. Against a Huddle without the link, it tries again after 5, 10, 20 and 40 minutes and then every hour. New connections go over the link straight away, and the heartbeat every 60 seconds, only if something changed (with a refresh every 2 minutes); the keep-alive is the protocol's own `ping` every 30 seconds. If the link drops, the resource goes back to the usual HTTPS on its own within 15 seconds and tries again with growing waits. With `set huddle_enlace http` it never opens. Huddle's orders also come over the link, signed, valid for 30 seconds and checked in the resource; this version only has two test orders, `ping` and `estado`, which touch nothing on the server. The WebSocket client is an unmodified copy of [`ws`](https://github.com/websockets/ws) 8.22.0 (MIT) in `vendor/ws`.
 
 ## Installation
 
@@ -60,6 +62,7 @@ While the server isn't verified, the resource doesn't check anything: it lets ev
 | `huddle_idioma` | `es` | Language for in-game messages: `es` or `en` |
 | `huddle_marco` | `auto` | Roleplay framework: `auto`, `ninguno` (none), `esx`, `qbcore` or `qbox` |
 | `huddle_si_cae` | `cerrar` | What to do if Huddle isn't responding **and** there's no saved list yet: `cerrar` (nobody gets in, not even staff, until Huddle responds for the first time) or `abrir` (anyone gets in). Once there's a saved list, the list decides: until it expires (7 days) the people on it can join, and after that only its staff |
+| `huddle_enlace` | `auto` | `auto` opens the live link to Huddle when the server is verified; `http` turns it off and the resource only uses HTTPS |
 | `huddle_esx_grupos` | `admin` | ESX only: ESX groups Huddle manages, highest first (for example `superadmin,admin`) |
 
 Everything else is set on Huddle, under **Huddle resource**: what the key can do, the allowlist role, staff roles, ACE groups, priority, reserved slots and priority minutes after a drop.
@@ -115,6 +118,8 @@ The resource sends Huddle the Rockstar license (`license:`) and, if present, the
 lua pruebas/pruebas.lua
 ```
 
+The tests for `enlace.js` (reconnection, `ping` and falling back to HTTPS) live in the Huddle repository and run on Node.
+
 ## License
 
-MIT, © Huddle Gamers. You can use, read, change and adapt it for your server; the full text is in [LICENSE](LICENSE).
+MIT, © Huddle Gamers. You can use, read, change and adapt it for your server; the full text is in [LICENSE](LICENSE). `vendor/ws` belongs to its authors, also under the MIT licence ([vendor/ws/LICENSE](huddle/vendor/ws/LICENSE)).

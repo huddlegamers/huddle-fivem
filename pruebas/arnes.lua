@@ -151,6 +151,8 @@ function Arnes.nuevo(opciones)
     ordenes = {},
     peticiones = {},
     impresos = {},
+    eventos = {},
+    invocador = nil,
     sinAce = false,
     servidor = opciones.servidor,
     real = opciones.real
@@ -180,6 +182,11 @@ function Arnes.instalar(a)
   _G.SetResourceKvp = function(k, v) a.kvp[k] = v end
   _G.GetResourceKvpString = function(k) return a.kvp[k] end
   _G.DeleteResourceKvp = function(k) a.kvp[k] = nil end
+  _G.GetInvokingResource = function() return a.invocador end
+  _G.TriggerEvent = function(nombre, ...)
+    a.eventos[#a.eventos + 1] = { nombre = nombre, args = table.pack(...) }
+    for _, fn in ipairs(a.manejadores[nombre] or {}) do fn(...) end
+  end
   _G.AddEventHandler = function(nombre, fn)
     a.manejadores[nombre] = a.manejadores[nombre] or {}
     table.insert(a.manejadores[nombre], fn)
@@ -233,7 +240,9 @@ end
 function Arnes.cargar(a, raiz)
   local manifiesto = io.open(raiz .. "/fxmanifest.lua"):read("a")
   local bloque = manifiesto:match("server_scripts%s*{(.-)}")
-  for fichero in bloque:gmatch('"([^"]+)"') do dofile(raiz .. "/" .. fichero) end
+  for fichero in bloque:gmatch('"([^"]+)"') do
+    if fichero:match("%.lua$") then dofile(raiz .. "/" .. fichero) end
+  end
 end
 
 function Arnes.reiniciar(a, raiz, caido)
