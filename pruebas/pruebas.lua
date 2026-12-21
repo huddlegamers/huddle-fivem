@@ -757,10 +757,11 @@ local function montarEnlace(extra, convars)
   return a, en
 end
 
-local function abrirEnlace(a, en)
+local function abrirEnlace(a, en, sinClave)
   Arnes.disparar(a, "huddle:enlace:billete", nil)
   Arnes.avanzar(a, 100)
   Arnes.disparar(a, "huddle:enlace:estado", nil, "abierto")
+  if not sinClave then Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "clave", k = VECTOR.hc })) end
 end
 
 local function lotes(en)
@@ -966,6 +967,246 @@ prueba("enlace: sin verificar o con la clave rechazada no pide billete y espera 
   Arnes.avanzar(a, 100)
   igual(en.esperas[1], 300000)
   igual(#en.urls, 0)
+end)
+
+local SAL = string.rep("s", 43)
+
+local function deTipo(en, t)
+  local r = {}
+  for _, m in ipairs(en.enviados) do
+    if m.t == t then r[#r + 1] = m end
+  end
+  return r
+end
+
+local function recibir(a, m)
+  Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode(m))
+end
+
+local function conStaff(conPanel)
+  local a, en = montarEnlace()
+  abrirEnlace(a, en)
+  recibir(a, { t = "permisos", panel = conPanel ~= false, ordenes = conPanel ~= false, nombre = "Bahía Cobalto" })
+  recibir(a, { t = "sal", s = SAL })
+  Arnes.avanzar(a, 1100)
+  contestar(a, en, 1)
+  return a, en
+end
+
+local function entrar(a, en, f, ids, tokens)
+  local d = Arnes.conectar(a, f, ids, tokens)
+  Arnes.avanzar(a, 1100)
+  contestar(a, en, 1)
+  for _ = 1, 30 do
+    Arnes.avanzar(a, 250)
+    if d.responder and not d.hecho then
+      d.responder({ accion = "entendido" })
+      d.responder = nil
+    end
+    if d.hecho then break end
+  end
+  Arnes.unir(a, f, f)
+  return d
+end
+
+prueba("staff: con el panel, todo el que entra manda su ficha con huellas con sal y nunca la licencia ni los tokens en claro (FS-30, PS-18)", function()
+  local a, en = conStaff()
+  entrar(a, en, 5, { license = LIC_A, license2 = "license2:" .. string.rep("9", 40), discord = "discord:123456", fivem = "fivem:77", steam = "steam:1100001", ip = "ip:203.0.113.7" }, { "3:tokenuno", "4:tokendos" })
+  Arnes.avanzar(a, 1100)
+  local f = deTipo(en, "fichas")
+  igual(#f, 1, "una ficha")
+  local e = f[1].e[1]
+  igual(e.f, 5)
+  igual(#e.i, 5, "cinco identificadores, sin la IP")
+  igual(#e.k, 2, "dos tokens")
+  igual(e.i[1].h, Huddle.sha256(SAL .. "license:" .. LIC_A):sub(1, 32), "huella con sal de 16 bytes")
+  local texto = Arnes.json.encode(f[1])
+  verdad(not texto:find(LIC_A, 1, true) and not texto:find("tokenuno", 1, true) and not texto:find("203.0.113.7", 1, true) and not texto:find("123456", 1, true), "nada en claro")
+  recibir(a, { t = "rf", n = f[1].n, r = { { f = 5, r = "J-ABCDEF", m = 1 } } })
+  igual(Huddle.estado.staff.refs[5].r, "J-ABCDEF")
+end)
+
+prueba("staff: sin el panel no se manda ninguna ficha ni lista", function()
+  local a, en = conStaff(false)
+  entrar(a, en, 6, { license = LIC_B })
+  Arnes.avanzar(a, 3000)
+  igual(#deTipo(en, "fichas"), 0)
+  recibir(a, { t = "mira", cada = 2000 })
+  Arnes.avanzar(a, 3000)
+  igual(#deTipo(en, "paquete"), 0)
+end)
+
+prueba("staff: con alguien mirando, lista completa y luego solo cambios; al dejar de mirar, nada (PS-01)", function()
+  local a, en = conStaff()
+  entrar(a, en, 5, { license = LIC_A })
+  entrar(a, en, 8, { license = LIC_B })
+  Arnes.avanzar(a, 5000)
+  igual(#deTipo(en, "paquete"), 0, "nadie mira")
+  recibir(a, { t = "mira", cada = 2000 })
+  Arnes.avanzar(a, 1100)
+  local p = deTipo(en, "paquete")
+  igual(#p, 1)
+  verdad(p[1].c == true, "completa")
+  igual(#p[1].j, 2)
+  igual(p[1].j[1][1], 5)
+  igual(p[1].j[1][5], Huddle.sha256(LIC_A):sub(1, 8), "hl")
+  igual(p[1].max, 2)
+  Arnes.avanzar(a, 4000)
+  igual(#deTipo(en, "paquete"), 1, "sin cambios no manda nada")
+  a.jugadores[5].ping = 60
+  Arnes.avanzar(a, 2000)
+  igual(#deTipo(en, "paquete"), 1, "20 ms no es cambio")
+  a.jugadores[5].ping = 90
+  Arnes.avanzar(a, 2000)
+  p = deTipo(en, "paquete")
+  igual(#p, 2, "más de 30 ms sí")
+  igual(#p[2].j, 1)
+  Arnes.irse(a, 8)
+  Arnes.avanzar(a, 2000)
+  p = deTipo(en, "paquete")
+  igual(p[#p].x[1], 8, "salida")
+  recibir(a, { t = "deja" })
+  local n = #deTipo(en, "paquete")
+  a.jugadores[5].ping = 300
+  Arnes.avanzar(a, 10000)
+  igual(#deTipo(en, "paquete"), n, "nadie mira: nada")
+  recibir(a, { t = "mira", cada = 0, una = true })
+  Arnes.avanzar(a, 1100)
+  igual(#deTipo(en, "paquete"), n + 1, "modo mínimo: una sola vez")
+  Arnes.avanzar(a, 5000)
+  igual(#deTipo(en, "paquete"), n + 1)
+end)
+
+local function ordenStaff(tipo, f, d, id)
+  local o = { id = id, tipo = tipo, f = f, hl = Huddle.sha256(LIC_A):sub(1, 8), d = d or "{}", e = 1765900000000, c = 1765900030000 }
+  o.firma = Huddle.hmac(VECTOR.hc, Huddle.ordenes.texto("AbCdEfGhIjKl", o))
+  return o
+end
+
+prueba("órdenes del staff: mensaje, aviso, expulsión, revivir sin marco y congelar con OneSync, con la línea en la consola", function()
+  local a, en = conStaff()
+  a.convars.onesync = "on"
+  entrar(a, en, 5, { license = LIC_A })
+  a.epoca = 1765900000
+  a.reloj = 5000
+  local function resultado(id)
+    for _, m in ipairs(en.enviados) do
+      if m.t == "resultado" and m.id == id then return m end
+    end
+  end
+  recibir(a, { t = "orden", o = ordenStaff("mensaje", 5, Arnes.json.encode({ texto = "Hola", por = "Rafa" }), "1000000000000001") })
+  igual(resultado("1000000000000001").estado, "hecho")
+  igual(a.cliente[#a.cliente - 1].nombre, "huddle:mensaje")
+  recibir(a, { t = "orden", o = ordenStaff("avisar", 5, Arnes.json.encode({ texto = "No corras", por = "Rafa" }), "1000000000000002") })
+  igual(resultado("1000000000000002").estado, "hecho")
+  local aviso = nil
+  for _, c in ipairs(a.cliente) do
+    if c.nombre == "huddle:aviso" then aviso = c end
+  end
+  igual(aviso.args[1], "1000000000000002")
+  recibir(a, { t = "orden", o = ordenStaff("revivir", 5, "{}", "1000000000000003") })
+  igual(resultado("1000000000000003").estado, "sin_permiso_local")
+  igual(resultado("1000000000000003").detalle, "sin_marco")
+  recibir(a, { t = "orden", o = ordenStaff("congelar", 5, "{}", "1000000000000004") })
+  igual(resultado("1000000000000004").estado, "hecho")
+  igual(a.congelados[1].activo, true)
+  igual(a.congelados[1].ped, 1005)
+  igual(resultado("1000000000000001").r, nil, "sin ficha no manda referencia")
+  recibir(a, { t = "rf", n = deTipo(en, "fichas")[1].n, r = { { f = 5, r = "J-ABCDEF", m = 0 } } })
+  recibir(a, { t = "orden", o = ordenStaff("expulsar", 5, Arnes.json.encode({ texto = "Conducción temeraria", por = "Rafa" }), "1000000000000005") })
+  igual(resultado("1000000000000005").estado, "hecho")
+  igual(resultado("1000000000000005").r, "J-ABCDEF", "la ficha sale del objetivo, no de quien manda la orden")
+  verdad(a.expulsados[1].motivo:find("Conducción temeraria", 1, true), "motivo")
+  local linea = false
+  for _, l in ipairs(a.impresos) do
+    if l:find("[huddle] Rafa", 1, true) and l:find("#5", 1, true) then linea = true end
+  end
+  verdad(linea, "consola")
+  recibir(a, { t = "permisos", panel = true, ordenes = false })
+  recibir(a, { t = "orden", o = ordenStaff("mensaje", 5, Arnes.json.encode({ texto = "x" }), "1000000000000006") })
+  igual(resultado("1000000000000006").estado, "sin_permiso_local")
+end)
+
+prueba("órdenes: sin la clave de órdenes del enlace, todo se rechaza aunque venga firmado con la huella de la clave", function()
+  local a, en = montarEnlace()
+  abrirEnlace(a, en, true)
+  recibir(a, { t = "orden", o = ORDEN_PING })
+  local r = deTipo(en, "resultado")
+  igual(r[1].estado, "rechazada")
+end)
+
+prueba("aviso al entrar: sale una vez por persona, con Entendido, y vuelve a salir al cambiar el texto (PS-22)", function()
+  local a, en = conStaff()
+  local d = entrar(a, en, 5, { license = LIC_A })
+  igual(#d.tarjetas, 1, "una tarjeta")
+  verdad(Arnes.json.encode(d.tarjetas[1]):find("Bahía Cobalto usa Huddle Gamers", 1, true), "texto con el servidor")
+  verdad(d.hecho, "entra tras Entendido")
+  Arnes.irse(a, 5)
+  local d2 = entrar(a, en, 6, { license = LIC_A })
+  igual(#d2.tarjetas, 0, "no vuelve a salir")
+  recibir(a, { t = "permisos", panel = true, ordenes = true, nombre = "Otro nombre" })
+  Arnes.irse(a, 6)
+  local d3 = entrar(a, en, 7, { license = LIC_A })
+  igual(#d3.tarjetas, 1, "al cambiar el texto vuelve a salir")
+end)
+
+prueba("aviso al entrar: si no pulsa Entendido, a los 20 s sigue solo y no se da por visto", function()
+  local a, en = conStaff()
+  local d = Arnes.conectar(a, 5, { license = LIC_A })
+  Arnes.avanzar(a, 1100)
+  contestar(a, en, 1)
+  Arnes.avanzar(a, 21000)
+  verdad(d.hecho, "entra solo")
+  igual(#d.tarjetas, 1)
+  Arnes.unir(a, 5, 5)
+  Arnes.irse(a, 5)
+  local d2 = Arnes.conectar(a, 6, { license = LIC_A })
+  Arnes.avanzar(a, 1100)
+  contestar(a, en, 1)
+  Arnes.avanzar(a, 1000)
+  igual(#d2.tarjetas, 1, "vuelve a salir")
+end)
+
+prueba("aviso al entrar: lo visto caduca a los 365 días, se renueva al volver y no crece sin fin (P4)", function()
+  local a, en = conStaff()
+  entrar(a, en, 5, { license = LIC_A })
+  local clave = "huddle:av:" .. Huddle.sha256(LIC_A):sub(1, 16)
+  local version, dia = a.kvp[clave]:match("^(%x+):(%d+)$")
+  verdad(version and dia, "versión y día")
+  local hoy = os.time() // 86400
+  igual(math.tointeger(tonumber(dia)), hoy)
+  a.kvp[clave] = version .. ":" .. (hoy - 40)
+  Arnes.irse(a, 5)
+  local d = entrar(a, en, 6, { license = LIC_A })
+  igual(#d.tarjetas, 0, "no vuelve a salir")
+  igual(a.kvp[clave], version .. ":" .. hoy, "se renueva al volver tras 30 días")
+  a.kvp["huddle:av:viejo000000000000"] = "abcd1234:" .. (hoy - 366)
+  a.kvp["huddle:av:roto0000000000000"] = "abcd1234"
+  a.kvp["huddle:av:reciente000000000"] = "abcd1234:" .. (hoy - 364)
+  a.kvp["huddle:staff"] = "{}"
+  Arnes.reiniciar(a, RAIZ, false)
+  igual(a.kvp["huddle:av:viejo000000000000"], nil, "borra lo de hace más de un año")
+  igual(a.kvp["huddle:av:roto0000000000000"], nil, "borra lo que no tiene fecha")
+  igual(a.kvp["huddle:av:reciente000000000"], "abcd1234:" .. (hoy - 364), "deja lo reciente")
+  verdad(a.kvp[clave] ~= nil, "deja lo de hoy")
+  igual(a.kvp["huddle:staff"], "{}", "no toca otras claves")
+end)
+
+prueba("/privacidad enseña el aviso y /privacidad borrar pide el código con la huella de la licencia, una vez por minuto", function()
+  local a, en = conStaff()
+  entrar(a, en, 5, { license = LIC_A })
+  Arnes.comando(a, "privacidad", 5, {})
+  verdad(a.cliente[#a.cliente - 1].args[1].args[2]:find("usa Huddle Gamers", 1, true), "aviso")
+  Arnes.comando(a, "privacidad", 5, { "borrar" })
+  local b = deTipo(en, "borrar")
+  igual(#b, 1)
+  igual(b[1].h, Huddle.sha256(SAL .. "license:" .. LIC_A):sub(1, 32))
+  Arnes.comando(a, "privacy", 5, { "delete" })
+  igual(#deTipo(en, "borrar"), 1, "una por minuto")
+  recibir(a, { t = "codigo", f = 5, c = "ABCD-EFGH" })
+  verdad(a.cliente[#a.cliente].args[1].args[2]:find("ABCD-EFGH", 1, true), "código en el chat")
+  recibir(a, { t = "codigo", f = 5, e = "sin_ficha" })
+  verdad(a.cliente[#a.cliente].args[1].args[2]:find("ninguna ficha", 1, true))
 end)
 
 io.write(string.format("\n%d pruebas, %d fallos\n", total, fallos))

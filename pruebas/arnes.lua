@@ -154,6 +154,10 @@ function Arnes.nuevo(opciones)
     eventos = {},
     invocador = nil,
     sinAce = false,
+    congelados = {},
+    expulsados = {},
+    cliente = {},
+    comandos = {},
     servidor = opciones.servidor,
     real = opciones.real
   }
@@ -182,6 +186,20 @@ function Arnes.instalar(a)
   _G.SetResourceKvp = function(k, v) a.kvp[k] = v end
   _G.GetResourceKvpString = function(k) return a.kvp[k] end
   _G.DeleteResourceKvp = function(k) a.kvp[k] = nil end
+  _G.StartFindKvp = function(prefijo)
+    local claves = {}
+    for k in pairs(a.kvp) do if k:sub(1, #prefijo) == prefijo then claves[#claves + 1] = k end end
+    table.sort(claves)
+    a.busquedas = a.busquedas or {}
+    a.busquedas[#a.busquedas + 1] = { claves = claves, i = 0 }
+    return #a.busquedas
+  end
+  _G.FindKvp = function(h)
+    local b = a.busquedas[h]
+    b.i = b.i + 1
+    return b.claves[b.i]
+  end
+  _G.EndFindKvp = function(h) a.busquedas[h] = nil end
   _G.GetInvokingResource = function() return a.invocador end
   _G.TriggerEvent = function(nombre, ...)
     a.eventos[#a.eventos + 1] = { nombre = nombre, args = table.pack(...) }
@@ -199,6 +217,27 @@ function Arnes.instalar(a)
     local j = a.jugadores[f]
     return j and j.nombre or nil
   end
+  _G.GetPlayerPing = function(f)
+    local j = a.jugadores[f]
+    return j and (j.ping or 40) or 0
+  end
+  _G.GetNumPlayerTokens = function(f)
+    local j = a.jugadores[f]
+    return j and j.tokens and #j.tokens or 0
+  end
+  _G.GetPlayerToken = function(f, i)
+    local j = a.jugadores[f]
+    return j and j.tokens and j.tokens[i + 1] or nil
+  end
+  _G.GetPlayerPed = function(f)
+    local j = a.jugadores[tonumber(f)]
+    return j and 1000 + tonumber(f) or 0
+  end
+  _G.FreezeEntityPosition = function(ped, activo) a.congelados[#a.congelados + 1] = { ped = ped, activo = activo } end
+  _G.DropPlayer = function(f, motivo) a.expulsados[#a.expulsados + 1] = { f = tonumber(f), motivo = motivo } end
+  _G.TriggerClientEvent = function(nombre, f, ...) a.cliente[#a.cliente + 1] = { nombre = nombre, f = f, args = table.pack(...) } end
+  _G.RegisterCommand = function(nombre, fn) a.comandos[nombre] = fn end
+  _G.RegisterNetEvent = function(nombre, fn) if fn then _G.AddEventHandler(nombre, fn) end end
   _G.GetPlayerEndpoint = function(f)
     local j = a.jugadores[f]
     return j and j.vivo and "203.0.113.7" or nil
@@ -235,6 +274,11 @@ function Arnes.instalar(a)
   end
   local os_time = os.time
   _G.os = setmetatable({ time = function(t) if t then return os_time(t) end return a.epoca + a.reloj // 1000 end }, { __index = os })
+end
+
+function Arnes.comando(a, nombre, f, args)
+  _G.source = f
+  a.comandos[nombre](f, args or {}, "")
 end
 
 function Arnes.cargar(a, raiz)
@@ -290,8 +334,8 @@ function Arnes.disparar(a, nombre, fuente, ...)
   Arnes.paso(a, 0)
 end
 
-function Arnes.conectar(a, f, ids)
-  a.jugadores[f] = { ids = ids, vivo = true, nombre = "Jugador" .. f }
+function Arnes.conectar(a, f, ids, tokens)
+  a.jugadores[f] = { ids = ids, vivo = true, nombre = "Jugador" .. f, tokens = tokens }
   local aplazo = { tarjetas = {}, avisos = {}, hecho = false }
   aplazo.objeto = {
     defer = function() aplazo.aplazado = true end,

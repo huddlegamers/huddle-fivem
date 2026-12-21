@@ -5,7 +5,16 @@ local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
 local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
-local VERSION = "1.3.0"
+local VERSION = "1.4.0"
+local KVP_STAFF = "huddle:staff"
+local KVP_SAL = "huddle:sal"
+local KVP_AVISO = "huddle:av:"
+local AVISO_VIDA_DIAS = 365
+local AVISO_REFRESCO_DIAS = 30
+local AVISO_MAXIMO_MS = 20000
+local FICHAS_POR_MENSAJE = 32
+local LISTA_COMPLETA_MS = 60000
+local BORRAR_CADA_MS = 60000
 local ENLACE_PAUSA_MS = 300000
 local SIN_ENLACE_MIN_MS = 300000
 local SIN_ENLACE_MAX_MS = 3600000
@@ -83,8 +92,10 @@ local estado = {
   sinVerificar = false,
   avisoVerificar = false,
   quitado = false,
-  enlace = { listo = false, n = 0, lote = 60000, refresco = 120000, firma = nil, billete = false, sinRuta = 0 },
-  ordenesVistas = {}
+  enlace = { listo = false, n = 0, lote = 60000, refresco = 120000, firma = nil, billete = false, sinRuta = 0, ko = nil },
+  ordenesVistas = {},
+  staff = { panel = false, ordenes = false, nombre = nil, sal = nil, mirando = false, cada = 2000, una = false, ultimo = -LISTA_COMPLETA_MS, completa = -LISTA_COMPLETA_MS, enviados = {}, refs = {}, porEnviar = {}, enviando = nil, esperaHasta = 0, borrar = {}, n = 0 },
+  congelados = {}
 }
 Huddle.estado = estado
 
@@ -366,21 +377,279 @@ end
 
 local CODIGOS_ENLACE = { quitado = 410, credencial = 401, espera = 429 }
 
+local function cargarStaff()
+  local texto = GetResourceKvpString(KVP_STAFF)
+  if type(texto) ~= "string" or texto == "" then return end
+  local ok, d = pcall(json.decode, texto)
+  if ok and type(d) == "table" then
+    estado.staff.panel = d.panel == true
+    estado.staff.ordenes = d.ordenes == true
+    if type(d.nombre) == "string" and d.nombre ~= "" then estado.staff.nombre = Huddle.staff.nombre(d.nombre) end
+  end
+end
+
+local function hoy()
+  return os.time() // 86400
+end
+
+local function leerAviso(clave)
+  local v = GetResourceKvpString(clave)
+  if type(v) ~= "string" then return nil, nil end
+  local version, dia = v:match("^(%x+):(%d+)$")
+  return version, math.tointeger(tonumber(dia))
+end
+
+local function purgarAvisos()
+  local h = StartFindKvp(KVP_AVISO)
+  if not h or h == -1 then return end
+  local limite = hoy() - AVISO_VIDA_DIAS
+  local viejas = {}
+  repeat
+    local k = FindKvp(h)
+    if k then
+      local _, dia = leerAviso(k)
+      if not dia or dia < limite then viejas[#viejas + 1] = k end
+    end
+  until not k
+  EndFindKvp(h)
+  for _, k in ipairs(viejas) do DeleteResourceKvp(k) end
+end
+
+local function guardarStaff()
+  SetResourceKvp(KVP_STAFF, json.encode({ panel = estado.staff.panel, ordenes = estado.staff.ordenes, nombre = estado.staff.nombre or "" }))
+end
+
+local function enviarCrudo(tabla)
+  if not estado.enlace.listo then return false end
+  TriggerEvent("huddle:enlace:enviar", json.encode(tabla))
+  return true
+end
+
+local function aChat(f, texto)
+  TriggerClientEvent("chat:addMessage", f, { args = { "Huddle", texto } })
+end
+
+local function tokensDe(f)
+  local r = {}
+  local n = math.tointeger(GetNumPlayerTokens(f)) or 0
+  for i = 0, math.min(n, 6) - 1 do r[#r + 1] = GetPlayerToken(f, i) end
+  return r
+end
+
+local function puedeRevivir()
+  local a = adaptador()
+  return a.puedeRevivir ~= nil and a.puedeRevivir() == true
+end
+
+local function conOneSync()
+  return GetConvar("onesync", "off") ~= "off"
+end
+
+local function encolarTodos()
+  for f in pairs(estado.jugadores) do
+    if not estado.staff.refs[f] then estado.staff.porEnviar[f] = true end
+  end
+end
+
+local function textoAviso()
+  return T("aviso_texto", { servidor = estado.staff.nombre or estado.comunidad, comunidad = estado.comunidad })
+end
+
+local function rondaStaff()
+  local s = estado.staff
+  if not estado.enlace.listo or not s.panel then return end
+  local ahora = GetGameTimer()
+  if s.enviando and ahora - s.enviando.desde > ESPERA_RESPUESTA_MS then
+    for f in pairs(s.enviando.f) do s.porEnviar[f] = true end
+    s.enviando = nil
+  end
+  if s.sal and not s.enviando and ahora >= s.esperaHasta then
+    local e = {}
+    local pendientes = {}
+    for f in pairs(s.porEnviar) do
+      if #e >= FICHAS_POR_MENSAJE then break end
+      s.porEnviar[f] = nil
+      if estado.jugadores[f] then
+        local entrada = Huddle.staff.entrada(s.sal, f, function(tipo) return GetPlayerIdentifierByType(f, tipo) end, tokensDe(f), GetPlayerName(f))
+        if entrada then
+          e[#e + 1] = entrada
+          pendientes[f] = true
+        end
+      end
+    end
+    if #e > 0 then
+      s.n = s.n % 2147483647 + 1
+      s.enviando = { n = s.n, f = pendientes, desde = ahora }
+      enviarCrudo({ t = "fichas", n = s.n, e = e })
+    end
+  end
+  if not s.mirando then return end
+  if not s.una and (s.cada <= 0 or ahora - s.ultimo < s.cada) then return end
+  local completa = s.una or ahora - s.completa >= LISTA_COMPLETA_MS
+  s.ultimo = ahora
+  if completa then s.completa = ahora end
+  local actuales = {}
+  local reloj = os.time()
+  for f, j in pairs(estado.jugadores) do
+    j.hl = j.hl or Huddle.sha256(j.licencia):sub(1, 8)
+    j.desde = j.desde or reloj
+    local r = s.refs[f]
+    actuales[f] = { n = Huddle.staff.nombre(GetPlayerName(f)), p = math.tointeger(GetPlayerPing(f)) or 0, s = reloj - j.desde, hl = j.hl, r = r and r.r or nil, u = j.usuario, st = j.staff == true, m = r and r.m or 0, cg = estado.congelados[f] == true }
+  end
+  local mensajes, enviados = Huddle.staff.paquetes(actuales, s.enviados, completa)
+  s.enviados = enviados
+  for i, m in ipairs(mensajes) do
+    if completa and i == 1 then
+      m.max = GetConvarInt("sv_maxclients", 48)
+      m.rv = puedeRevivir()
+      m.os = conOneSync()
+    end
+    enviarCrudo(m)
+  end
+  if s.una then
+    s.una = false
+    s.mirando = false
+  end
+end
+
+local function recibirStaff(m)
+  local s = estado.staff
+  if m.t == "clave" then
+    if type(m.k) == "string" and #m.k == 64 and m.k:match("^%x+$") then estado.enlace.ko = m.k:lower() end
+  elseif m.t == "sal" then
+    if not Huddle.staff.esSal(m.s) then return end
+    if GetResourceKvpString(KVP_SAL) ~= m.s then
+      s.refs = {}
+      SetResourceKvp(KVP_SAL, m.s)
+    end
+    s.sal = m.s
+    encolarTodos()
+  elseif m.t == "permisos" then
+    local antes = s.panel
+    s.panel = m.panel == true
+    s.ordenes = m.ordenes == true
+    if type(m.nombre) == "string" and m.nombre ~= "" then s.nombre = Huddle.staff.nombre(m.nombre) end
+    guardarStaff()
+    if s.panel and not antes then encolarTodos() end
+    if not s.panel then
+      s.mirando = false
+      s.enviados = {}
+    end
+  elseif m.t == "mira" then
+    if not s.panel then return end
+    local cada = math.tointeger(m.cada) or 0
+    s.cada = cada > 0 and math.max(1000, math.min(cada, 60000)) or 0
+    s.una = m.una == true or s.cada == 0
+    s.mirando = true
+    s.ultimo = -LISTA_COMPLETA_MS
+    s.completa = -LISTA_COMPLETA_MS
+    s.enviados = {}
+  elseif m.t == "deja" then
+    s.mirando = false
+    s.una = false
+    s.enviados = {}
+  elseif m.t == "rf" then
+    local enviando = s.enviando
+    if type(enviando) ~= "table" or enviando.n ~= m.n then return end
+    s.enviando = nil
+    if m.e == "espera" then
+      for f in pairs(enviando.f) do s.porEnviar[f] = true end
+      local seg = math.tointeger(m.s) or 300
+      s.esperaHasta = GetGameTimer() + math.max(60, math.min(seg, 3600)) * 1000
+      return
+    end
+    if m.e then return end
+    for _, x in ipairs(type(m.r) == "table" and m.r or {}) do
+      local f = type(x) == "table" and math.tointeger(x.f)
+      if f and enviando.f[f] and Huddle.staff.esRef(x.r) then s.refs[f] = { r = x.r, m = math.tointeger(x.m) or 0 } end
+    end
+    for _, f in ipairs(type(m.pide) == "table" and m.pide or {}) do
+      f = math.tointeger(f)
+      if f and enviando.f[f] then s.porEnviar[f] = true end
+    end
+  elseif m.t == "marca" then
+    if not Huddle.staff.esRef(m.r) then return end
+    for _, r in pairs(s.refs) do
+      if r.r == m.r then r.m = math.tointeger(m.m) or r.m end
+    end
+  elseif m.t == "codigo" then
+    local f = math.tointeger(m.f)
+    if not f or not estado.jugadores[f] then return end
+    local texto
+    if type(m.c) == "string" and #m.c == 9 and m.c:match("^[A-Z0-9]+%-[A-Z0-9]+$") then
+      texto = T("priv_codigo", { codigo = m.c })
+    elseif m.e == "sin_ficha" then
+      texto = T("priv_sin_ficha")
+    elseif m.e == "apagado" then
+      texto = T("priv_apagado")
+    else
+      texto = T("priv_espera")
+    end
+    aChat(f, texto)
+  end
+end
+
+local ORDENES_STAFF = { mensaje = true, avisar = true, expulsar = true, revivir = true, congelar = true, descongelar = true }
+
+local function ejecutarStaff(o)
+  if not estado.staff.ordenes then return "sin_permiso_local", "ordenes" end
+  local f = math.tointeger(o.f)
+  if not f or not estado.jugadores[f] then return "objetivo_cambiado", nil end
+  local ok, d = pcall(json.decode, o.d)
+  d = ok and type(d) == "table" and d or {}
+  local texto = Huddle.staff.texto(d.texto)
+  local por = Huddle.staff.nombre(d.por)
+  if (o.tipo == "mensaje" or o.tipo == "avisar" or o.tipo == "expulsar") and texto == "" then return "rechazada", "texto" end
+  if o.tipo == "mensaje" then
+    TriggerClientEvent("huddle:mensaje", f, T("staff_mensaje"), texto)
+    aChat(f, T("staff_mensaje") .. ": " .. texto)
+  elseif o.tipo == "avisar" then
+    TriggerClientEvent("huddle:aviso", f, o.id, T("staff_aviso"), texto, T("staff_entendido"))
+    aChat(f, T("staff_aviso") .. ": " .. texto)
+  elseif o.tipo == "expulsar" then
+    DropPlayer(tostring(f), T("staff_expulsado", { motivo = texto }))
+  elseif o.tipo == "revivir" then
+    local a = adaptador()
+    if not a.revivir or not puedeRevivir() then return "sin_permiso_local", "sin_marco" end
+    if not a.revivir(f) then return "fallo", "marco" end
+  else
+    if not conOneSync() then return "sin_permiso_local", "sin_onesync" end
+    local activo = o.tipo == "congelar"
+    local ped = GetPlayerPed(tostring(f))
+    if ped and ped ~= 0 then FreezeEntityPosition(ped, activo) end
+    TriggerClientEvent("huddle:congelar", f, activo, T("staff_congelado"))
+    estado.congelados[f] = activo or nil
+  end
+  print(T("staff_consola", { por = por ~= "" and por or "Huddle", orden = T("orden_" .. o.tipo), f = f, nombre = Huddle.staff.nombre(GetPlayerName(f)), motivo = texto ~= "" and (": " .. texto) or "" }))
+  return "hecho", nil
+end
+
 local function atenderOrden(o)
   if type(o) ~= "table" or type(o.id) ~= "string" or #o.id ~= 16 or not o.id:match("^%x+$") then return end
-  local resultado, motivo = Huddle.ordenes.comprobar(servidorId, huellaClave, o, os.time() * 1000, estado.ordenesVistas, function(f) return GetPlayerIdentifierByType(f, "license") end)
-  local detalle = nil
+  local resultado, motivo
+  if estado.enlace.ko then
+    resultado, motivo = Huddle.ordenes.comprobar(servidorId, estado.enlace.ko, o, os.time() * 1000, estado.ordenesVistas, function(f) return GetPlayerIdentifierByType(f, "license") end)
+  else
+    resultado, motivo = "rechazada", "sin_clave"
+  end
+  local detalle, ref = nil, nil
   if resultado == "valida" then
-    resultado = "hecho"
-    if o.tipo == "ping" then
+    if ORDENES_STAFF[o.tipo] then
+      local f = math.tointeger(o.f)
+      local r = f and estado.staff.refs[f]
+      ref = r and r.r or nil
+      resultado, detalle = ejecutarStaff(o)
+    elseif o.tipo == "ping" then
+      resultado = "hecho"
       detalle = "pong"
     else
+      resultado = "hecho"
       detalle = json.encode({ v = VERSION, jugadores = GetNumPlayerIndices(), verificado = not estado.sinVerificar })
     end
   else
     print(T("orden_rechazada", { tipo = type(o.tipo) == "string" and o.tipo:sub(1, 32) or "?", motivo = motivo or resultado }))
   end
-  TriggerEvent("huddle:enlace:enviar", json.encode({ t = "resultado", id = o.id, estado = resultado, detalle = detalle }))
+  TriggerEvent("huddle:enlace:enviar", json.encode({ t = "resultado", id = o.id, estado = resultado, detalle = detalle, r = resultado == "hecho" and ref or nil }))
 end
 
 local function recibirEnlace(texto)
@@ -405,6 +674,8 @@ local function recibirEnlace(texto)
     if refresco and refresco >= 10000 and refresco <= 3600000 then estado.enlace.refresco = refresco end
   elseif m.t == "orden" then
     atenderOrden(m.o)
+  else
+    recibirStaff(m)
   end
 end
 
@@ -465,6 +736,12 @@ AddEventHandler("huddle:enlace:estado", delEnlace(function(que)
     estado.latidoYa = true
   elseif que == "cerrado" or que == "sin_ws" then
     estado.enlace.listo = false
+    estado.staff.mirando = false
+    estado.staff.enviados = {}
+    if estado.staff.enviando then
+      for f in pairs(estado.staff.enviando.f) do estado.staff.porEnviar[f] = true end
+      estado.staff.enviando = nil
+    end
     if que == "sin_ws" then print(T("enlace_sin_ws")) end
   end
 end))
@@ -637,6 +914,23 @@ local function alConectar(_, _, deferrals)
     Wait(COLA_REPASO_MS)
   end
   cola:salir(f)
+  if estado.staff.panel then
+    local clave = KVP_AVISO .. Huddle.sha256(licencia):sub(1, 16)
+    local texto = textoAviso()
+    local version = Huddle.sha256(texto):sub(1, 8)
+    local visto, dia = leerAviso(clave)
+    if visto == version and dia < hoy() - AVISO_REFRESCO_DIAS then SetResourceKvp(clave, version .. ":" .. hoy()) end
+    if visto ~= version then
+      local listo = false
+      deferrals.presentCard(Huddle.tarjetas.aviso(T("aviso_titulo"), texto, T("aviso_entendido")), function() listo = true end)
+      local hasta = GetGameTimer() + AVISO_MAXIMO_MS
+      while not listo and GetGameTimer() < hasta do
+        Wait(250)
+        if not presente(f) then return end
+      end
+      if listo then SetResourceKvp(clave, version .. ":" .. hoy()) end
+    end
+  end
   estado.enCamino[f] = GetGameTimer()
   estado.temporales[f] = { usuario = type(d.usuario) == "string" and d.usuario or nil, licencia = licencia, staff = d.staff == true }
   fijarGrupos(licencia, type(d.grupos) == "table" and d.grupos or {}, nil)
@@ -679,7 +973,9 @@ AddEventHandler("playerJoining", function(viejo)
   end
   anotarMovimiento("e", datos and datos.usuario)
   if not datos then return end
+  datos.desde = os.time()
   estado.jugadores[f] = datos
+  if estado.staff.panel then estado.staff.porEnviar[f] = true end
   guardarEstado()
   if estado.aplicados[datos.licencia] then aplicarMarco(f) end
 end)
@@ -688,6 +984,10 @@ AddEventHandler("playerDropped", function()
   local f = source
   local j = estado.jugadores[f]
   estado.jugadores[f] = nil
+  estado.staff.refs[f] = nil
+  estado.staff.porEnviar[f] = nil
+  estado.staff.borrar[f] = nil
+  estado.congelados[f] = nil
   anotarMovimiento("s", j and j.usuario)
   if not j then return end
   cola:caido(j.usuario, os.time() * 1000)
@@ -777,12 +1077,52 @@ AddEventHandler("onResourceStop", function(nombre)
   for licencia in pairs(estado.aplicados) do fijarGrupos(licencia, {}, nil) end
 end)
 
+local function alPrivacidad(f, args)
+  f = math.tointeger(tonumber(f))
+  if not f or f < 1 then return end
+  if not estado.staff.panel then
+    aChat(f, T("priv_apagado"))
+    return
+  end
+  local sub = type(args) == "table" and type(args[1]) == "string" and args[1]:lower() or ""
+  if sub == "borrar" or sub == "delete" then
+    local ahora = GetGameTimer()
+    if estado.staff.borrar[f] and ahora - estado.staff.borrar[f] < BORRAR_CADA_MS then
+      aChat(f, T("priv_espera"))
+      return
+    end
+    local licencia = GetPlayerIdentifierByType(f, "license")
+    if not estado.enlace.listo or not estado.staff.sal or not esLicencia(licencia) then
+      aChat(f, T("priv_sin_enlace"))
+      return
+    end
+    estado.staff.borrar[f] = ahora
+    enviarCrudo({ t = "borrar", f = f, h = Huddle.staff.huella(estado.staff.sal, "license", licencia) })
+    return
+  end
+  aChat(f, textoAviso())
+  aChat(f, T("priv_mas"))
+end
+
+RegisterCommand("privacidad", function(fuente, args) alPrivacidad(fuente, args) end, false)
+RegisterCommand("privacy", function(fuente, args) alPrivacidad(fuente, args) end, false)
+
+RegisterNetEvent("huddle:aviso:entendido", function(id)
+  local f = math.tointeger(tonumber(source))
+  if not f or not estado.jugadores[f] or type(id) ~= "string" or #id ~= 16 or not id:match("^%x+$") then return end
+  print(("[huddle] #%d: %s (%s)"):format(f, T("aviso_entendido"), id))
+end)
+
 cargarLista()
 recuperarEstado()
+cargarStaff()
+purgarAvisos()
 
 CreateThread(function()
   while true do
     ronda()
+    rondaStaff()
     Wait(1000)
   end
 end)
+

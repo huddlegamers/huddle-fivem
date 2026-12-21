@@ -45,3 +45,7 @@ function Huddle.tarjetas.cola(puesto, total, prioridad, T)
   if prioridad then cuerpo[#cuerpo + 1] = texto(T("cola_prioridad"), { isSubtle = true }) end
   return tarjeta(cuerpo)
 end
+
+function Huddle.tarjetas.aviso(titulo, cuerpo, boton)
+  return tarjeta({ texto(titulo, { size = "Large", weight = "Bolder" }), texto(cuerpo, { spacing = "Medium" }) }, { { ["type"] = "Action.Submit", title = boton, data = { accion = "entendido" } } })
+end
