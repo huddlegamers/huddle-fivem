@@ -49,7 +49,20 @@ local TEXTOS = {
     orden_expulsar = "expulsión",
     orden_revivir = "revivir",
     orden_congelar = "congelar",
-    orden_descongelar = "descongelar"
+    orden_descongelar = "descongelar",
+    orden_suspender = "suspensión",
+    orden_suspender_siempre = "suspensión permanente",
+    orden_acortar = "suspensión acortada",
+    orden_levantar = "suspensión levantada",
+    juego_suspendido = "No puedes entrar en {servidor} hasta el {fin}. Motivo: {motivo}. Referencia: {id}.",
+    juego_permanente = "No puedes volver a entrar en {servidor}. Motivo: {motivo}. Referencia: {id}.",
+    san_consola = "[huddle] {por} · {orden} · {id} {nombre}{motivo}",
+    san_bloqueado = "[huddle] {nombre} no ha podido entrar: suspensión {id}.",
+    san_compartida = "[huddle] La suspensión {id} coincide solo por equipo con más de 3 personas. Se les deja entrar; revísalo en Huddle, en Sanciones.",
+    san_cola_llena = "[huddle] Hay {n} avisos de sanciones sin enviar a Huddle. Se descarta el más antiguo.",
+    san_apagadas = "[huddle] Las sanciones están apagadas en Huddle: las personas suspendidas pueden volver a entrar.",
+    san_lista_mala = "[huddle] La lista de sanciones recibida no es válida. Se sigue usando la última buena.",
+    san_fallo = "[huddle] No se han podido comprobar las sanciones de un jugador. Se le deja entrar."
   },
   en = {
     comprobando = "Huddle Gamers: checking your account…",
@@ -99,7 +112,20 @@ local TEXTOS = {
     orden_expulsar = "removal",
     orden_revivir = "revive",
     orden_congelar = "freeze",
-    orden_descongelar = "unfreeze"
+    orden_descongelar = "unfreeze",
+    orden_suspender = "suspension",
+    orden_suspender_siempre = "permanent suspension",
+    orden_acortar = "suspension shortened",
+    orden_levantar = "suspension lifted",
+    juego_suspendido = "You can't join {servidor} until {fin}. Reason: {motivo}. Reference: {id}.",
+    juego_permanente = "You can't join {servidor} again. Reason: {motivo}. Reference: {id}.",
+    san_consola = "[huddle] {por} · {orden} · {id} {nombre}{motivo}",
+    san_bloqueado = "[huddle] {nombre} could not join: suspension {id}.",
+    san_compartida = "[huddle] Suspension {id} matches more than 3 people by device only. They are allowed in; check it in Huddle, under Sanctions.",
+    san_cola_llena = "[huddle] {n} sanction notices are waiting to reach Huddle. The oldest one is dropped.",
+    san_apagadas = "[huddle] Sanctions are off in Huddle: suspended people can join again.",
+    san_lista_mala = "[huddle] The sanctions list received isn't valid. The last good one is still in use.",
+    san_fallo = "[huddle] A player's sanctions could not be checked. They are allowed in."
   }
 }
 

@@ -5,8 +5,8 @@ node_version "22"
 
 name "huddle"
 author "Huddle Gamers"
-description "Huddle Gamers: server ownership check, account linking, allowlist by role, ACE groups by role, priority queue, txAdmin restart countdown, server notices in the community chat and a live link to Huddle, live player list and staff actions"
-version "1.4.0"
+description "Huddle Gamers: server ownership check, account linking, allowlist by role, ACE groups by role, priority queue, txAdmin restart countdown, server notices in the community chat and a live link to Huddle, live player list, staff actions and signed bans that keep working when Huddle is down"
+version "1.5.0"
 license "MIT"
 repository "https://huddlegamers.com"
 
@@ -22,6 +22,7 @@ server_scripts {
   "nucleo/tarjetas.lua",
   "nucleo/ordenes.lua",
   "nucleo/staff.lua",
+  "nucleo/sanciones.lua",
   "adaptadores/ninguno.lua",
   "adaptadores/esx.lua",
   "adaptadores/qbcore.lua",

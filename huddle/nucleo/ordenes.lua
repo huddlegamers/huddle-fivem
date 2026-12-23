@@ -1,7 +1,7 @@
 Huddle = Huddle or {}
 Huddle.ordenes = {}
 
-local TIPOS = { ping = true, estado = true, mensaje = true, avisar = true, expulsar = true, revivir = true, congelar = true, descongelar = true }
+local TIPOS = { ping = true, estado = true, mensaje = true, avisar = true, expulsar = true, revivir = true, congelar = true, descongelar = true, suspender = true, suspender_siempre = true, acortar = true, levantar = true }
 local CADUCA_MS = 30000
 local VISTA_MS = 120000
 local DATOS_MAXIMOS = 4096

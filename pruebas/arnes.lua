@@ -186,6 +186,9 @@ function Arnes.instalar(a)
   _G.SetResourceKvp = function(k, v) a.kvp[k] = v end
   _G.GetResourceKvpString = function(k) return a.kvp[k] end
   _G.DeleteResourceKvp = function(k) a.kvp[k] = nil end
+  _G.SetResourceKvpNoSync = _G.SetResourceKvp
+  _G.DeleteResourceKvpNoSync = _G.DeleteResourceKvp
+  _G.FlushResourceKvp = function() end
   _G.StartFindKvp = function(prefijo)
     local claves = {}
     for k in pairs(a.kvp) do if k:sub(1, #prefijo) == prefijo then claves[#claves + 1] = k end end

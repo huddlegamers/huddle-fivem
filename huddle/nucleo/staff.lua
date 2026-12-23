@@ -1,7 +1,7 @@
 Huddle = Huddle or {}
 Huddle.staff = {}
 
-local TIPOS = { "license", "license2", "discord", "fivem", "steam" }
+local TIPOS = { "license", "license2", "discord", "fivem", "steam", "huddle" }
 local TOKENS_MAXIMOS = 6
 local SEMANA = 604800
 local DIA = 86400
@@ -11,6 +11,7 @@ local LARGO_NOMBRE = 48
 local LARGO_TEXTO = 200
 
 Huddle.staff.TIPOS = TIPOS
+Huddle.staff.TIPOS_JUEGO = { license = true, license2 = true, discord = true, fivem = true, steam = true }
 
 function Huddle.staff.semana(segundos)
   return ((segundos - 4 * DIA) // SEMANA) * SEMANA + 4 * DIA
@@ -68,7 +69,8 @@ function Huddle.staff.entrada(sal, f, leer, tokens, nombre)
     end
   end
   if not licencia then return nil end
-  return { f = f, n = Huddle.staff.nombre(nombre), i = i, k = k }, licencia
+  local claro = leer("license")
+  return { f = f, n = Huddle.staff.nombre(nombre), i = i, k = k, l = Huddle.sha256(claro):sub(1, 8) }, licencia
 end
 
 function Huddle.staff.cache(texto)

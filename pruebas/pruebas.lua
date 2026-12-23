@@ -744,9 +744,7 @@ local function servidorEnlace(extra)
   end
 end
 
-local function montarEnlace(extra, convars)
-  local a = montar(servidorEnlace(extra), convars)
-  local en = { urls = {}, billetes = {}, enviados = {}, esperas = {}, caidos = 0 }
+local function engancharEnlace(en)
   AddEventHandler("huddle:enlace:abrir", function(url, billete)
     en.urls[#en.urls + 1] = url
     en.billetes[#en.billetes + 1] = billete
@@ -754,6 +752,12 @@ local function montarEnlace(extra, convars)
   AddEventHandler("huddle:enlace:enviar", function(t) en.enviados[#en.enviados + 1] = Arnes.json.decode(t) end)
   AddEventHandler("huddle:enlace:esperar", function(ms) en.esperas[#en.esperas + 1] = ms end)
   AddEventHandler("huddle:enlace:caido", function() en.caidos = en.caidos + 1 end)
+end
+
+local function montarEnlace(extra, convars)
+  local a = montar(servidorEnlace(extra), convars)
+  local en = { urls = {}, billetes = {}, enviados = {}, esperas = {}, caidos = 0 }
+  engancharEnlace(en)
   return a, en
 end
 
@@ -1017,7 +1021,7 @@ prueba("staff: con el panel, todo el que entra manda su ficha con huellas con sa
   igual(#f, 1, "una ficha")
   local e = f[1].e[1]
   igual(e.f, 5)
-  igual(#e.i, 5, "cinco identificadores, sin la IP")
+  igual(#e.i, 6, "cinco identificadores y la cuenta de Huddle, sin la IP")
   igual(#e.k, 2, "dos tokens")
   igual(e.i[1].h, Huddle.sha256(SAL .. "license:" .. LIC_A):sub(1, 32), "huella con sal de 16 bytes")
   local texto = Arnes.json.encode(f[1])
@@ -1207,6 +1211,492 @@ prueba("/privacidad enseña el aviso y /privacidad borrar pide el código con la
   verdad(a.cliente[#a.cliente].args[1].args[2]:find("ABCD-EFGH", 1, true), "código en el chat")
   recibir(a, { t = "codigo", f = 5, e = "sin_ficha" })
   verdad(a.cliente[#a.cliente].args[1].args[2]:find("ninguna ficha", 1, true))
+end)
+
+local KO = VECTOR.hc
+local SERV = "AbCdEfGhIjKl"
+local SALC = Huddle.sanciones.salCorta(SAL)
+local DISCORD = "discord:123456"
+
+local function dePieza(en, tipo)
+  local r, vistas = {}, {}
+  for _, m in ipairs(deTipo(en, "cola")) do
+    for _, x in ipairs(m.m) do
+      if x.t == tipo and not vistas[x.q] then
+        vistas[x.q] = true
+        r[#r + 1] = x
+      end
+    end
+  end
+  return r
+end
+
+local function acusar(a, en)
+  local q = {}
+  for _, m in ipairs(deTipo(en, "cola")) do
+    for _, x in ipairs(m.m) do q[#q + 1] = x.q end
+  end
+  if #q > 0 then recibir(a, { t = "colar", q = q }) end
+  return #q
+end
+
+local function hs(tipo, valor)
+  return Huddle.staff.huella(SAL, tipo, valor)
+end
+
+local function sancion(id, h, fin)
+  local e = { i = id, f = fin or 0, z = fin and fin > 0 and "18-01-2027 22:10" or "", m = "Conducción temeraria.", h = h }
+  e.x = Huddle.hmac(KO, Huddle.sanciones.texto(SERV, SALC, e))
+  return e
+end
+
+local function sobre(tipo, v, x, y, quitan, entradas)
+  local firmas = {}
+  for i, e in ipairs(entradas) do firmas[i] = e.x end
+  return Huddle.hmac(KO, table.concat({ "hgfx-sanciones-1", SERV, SALC, tipo, v, x, y, table.concat(quitan, ","), table.concat(firmas, ",") }, "\n"))
+end
+
+local function lista(v, entradas, p, de)
+  p, de = p or 1, de or 1
+  return { t = "san", v = v, p = p, de = de, e = #entradas > 0 and entradas or setmetatable({}, Arnes.lista), firma = sobre("lista", v, p, de, {}, entradas) }
+end
+
+local function cambio(v, entradas, quitan)
+  quitan = quitan or {}
+  return { t = "sanc", v = v, a = v - 1, e = #entradas > 0 and entradas or setmetatable({}, Arnes.lista), q = #quitan > 0 and quitan or setmetatable({}, Arnes.lista), firma = sobre("cambio", v, v - 1, 0, quitan, entradas) }
+end
+
+local function conSanciones(entradas, v)
+  local a, en = conStaff()
+  recibir(a, { t = "clave", k = KO })
+  recibir(a, { t = "permisos", panel = true, ordenes = true, sanciones = true, nombre = "Bahía Cobalto" })
+  recibir(a, { t = "sal", s = SAL, v = v or 7 })
+  if entradas then recibir(a, lista(v or 7, entradas)) end
+  Arnes.avanzar(a, 1200)
+  return a, en
+end
+
+local function intentar(a, en, f, ids, tokens)
+  local d = Arnes.conectar(a, f, ids, tokens)
+  Arnes.avanzar(a, 1100)
+  contestar(a, en, 1)
+  Arnes.avanzar(a, 600)
+  return d
+end
+
+prueba("sanciones: el texto firmado y las huellas son los mismos que en Huddle (vector cruzado)", function()
+  igual(SALC, "d64b93c9f1b60eb3")
+  local e = { i = "S-4KQ7M2", f = 1768586400000, z = "16-01-2026 19:00", m = "Conducción temeraria repetida", h = { "i" .. hs("discord", DISCORD), "k" .. hs("token", "3:tokenuno") } }
+  igual(e.h[1], "if8c9895a2c5e31f4727f97b402d94aba")
+  igual(e.h[2], "kd749f09250b1c5c27d909e873fd2a20e")
+  e.x = "affd8ab8664d3e2eed23ce058a7239d766a2ea9d39ba9d5a15a2f992a04e9f08"
+  verdad(Huddle.sanciones.verificar(SERV, SALC, "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", e), "entrada")
+  verdad(Huddle.sanciones.sobreValido(SERV, SALC, "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", "lista", { v = 7, e = { e }, firma = "7179a4f7e2f1121dbb3c9e9df3ce4d970433be3607445234fef90e27ba38b886" }, 1, 1), "lista")
+  verdad(Huddle.sanciones.sobreValido(SERV, SALC, "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", "cambio", { v = 8, e = { e }, q = { "S-ABCDEF" }, firma = "32fe2bf0d84829aac63aab88d0eda810878bbe3abd15fb75916fa9c64161f955" }, 7, 0), "cambio")
+  e.m = e.m .. "!"
+  verdad(not Huddle.sanciones.verificar(SERV, SALC, "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", e), "tocada")
+end)
+
+prueba("sanciones: al llegar la sal pide la lista con su versión, y no se la pide a un Huddle anterior", function()
+  local a, en = conStaff()
+  igual(#deTipo(en, "sanciones"), 0, "Huddle anterior: sin versión en la sal")
+  recibir(a, { t = "sal", s = SAL, v = 7 })
+  local p = deTipo(en, "sanciones")
+  igual(#p, 1)
+  igual(p[1].v, 0)
+  igual(p[1].s, SALC)
+  igual(p[1].z, "Europe/Madrid")
+end)
+
+prueba("sanciones: quien vuelve con otra licencia y el mismo Discord no entra, y sus huellas nuevas viajan a la sanción (PS-10)", function()
+  local fin = (1765900000 + 86400) * 1000
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A), "i" .. hs("discord", DISCORD) }, fin) })
+  local d = intentar(a, en, 5, { license = LIC_B, discord = DISCORD }, { "3:nuevo" })
+  verdad(d.hecho, "respuesta")
+  igual(d.motivo, "No puedes entrar en Bahía Cobalto hasta el 18-01-2027 22:10. Motivo: Conducción temeraria. Referencia: S-AAAAAA.")
+  Arnes.avanzar(a, 1100)
+  local m = dePieza(en, "ampliar")
+  igual(#m, 1)
+  igual(m[1].s, "S-AAAAAA")
+  igual(#m[1].i, 2, "la nueva y la que coincide")
+  igual(#m[1].k, 1)
+  local texto = Arnes.json.encode(m[1])
+  verdad(not texto:find(LIC_B, 1, true) and not texto:find("123456", 1, true) and not texto:find("nuevo", 1, true), "nada en claro")
+  igual(#lotes(en), 1, "se comprueba antes de la lista blanca y de la cola: Huddle no recibe la entrada")
+end)
+
+local function equipoComun(n)
+  return "license:" .. string.rep(tostring(n), 40)
+end
+
+prueba("sanciones: dos tokens en común bloquean y uno solo deja entrar y avisa con sus huellas, una sola vez (PS-11)", function()
+  local a, en = conSanciones({ sancion("S-BBBBBB", { "i" .. hs("license", LIC_A), "k" .. hs("token", "3:uno"), "k" .. hs("token", "4:dos") }) })
+  local d = intentar(a, en, 5, { license = LIC_B }, { "3:uno", "4:dos", "5:tres" })
+  igual(d.motivo, "No puedes volver a entrar en Bahía Cobalto. Motivo: Conducción temeraria. Referencia: S-BBBBBB.")
+  acusar(a, en)
+  local e = entrar(a, en, 6, { license = LIC_C }, { "3:uno", "9:otro" })
+  verdad(e.hecho and e.motivo == nil, "entra")
+  Arnes.avanzar(a, 1100)
+  acusar(a, en)
+  Arnes.avanzar(a, 3000)
+  local p = {}
+  for _, x in ipairs(dePieza(en, "posible")) do if not x.b then p[#p + 1] = x end end
+  igual(#p, 1, "una sola vez")
+  igual(p[1].s, "S-BBBBBB")
+  igual(p[1].e.f, 6)
+  igual(p[1].e.i[1].h, hs("license", LIC_C))
+  igual(#p[1].e.k, 2)
+end)
+
+prueba("sanciones: quien coincide solo por equipo sigue fuera, pero sus huellas no se suman ni arrastran a nadie más (decisión 37)", function()
+  local a, en = conSanciones({ sancion("S-BBBBBB", { "i" .. hs("license", LIC_A), "k" .. hs("token", "3:uno"), "k" .. hs("token", "4:dos") }) })
+  local d = intentar(a, en, 5, { license = LIC_B, discord = DISCORD }, { "3:uno", "4:dos", "5:tres", "6:cuatro" })
+  verdad(d.motivo and d.motivo:find("S-BBBBBB", 1, true), "bloqueado")
+  Arnes.avanzar(a, 1100)
+  igual(#dePieza(en, "ampliar"), 0, "no amplía")
+  igual(#Huddle.estado.san.ix.porId["S-BBBBBB"].h, 3)
+  entrar(a, en, 6, { license = LIC_C }, { "5:tres", "6:cuatro" })
+  igual(#a.expulsados, 0)
+  verdad(Huddle.estado.jugadores[6], "quien comparte equipo con el segundo entra")
+  recibir(a, cambio(8, { sancion("S-CCCCCC", { "i" .. hs("license", LIC_A), "k" .. hs("token", "5:tres"), "k" .. hs("token", "6:cuatro") }) }))
+  Arnes.avanzar(a, 3000)
+  igual(#a.expulsados, 1, "conectado: fuera por equipo")
+  Arnes.avanzar(a, 1100)
+  igual(#dePieza(en, "ampliar"), 0, "tampoco amplía con los conectados")
+end)
+
+prueba("sanciones: con más de 3 personas distintas solo por equipo se las deja entrar y se avisa; la misma persona no cuenta dos veces y aguanta un reinicio (decisión 38)", function()
+  local a, en = conSanciones({ sancion("S-GGGGGG", { "i" .. hs("license", LIC_A), "k" .. hs("token", "3:comun"), "k" .. hs("token", "4:comun") }) })
+  local comun = { "3:comun", "4:comun" }
+  for f = 11, 13 do
+    local d = intentar(a, en, f, { license = equipoComun(f - 10), discord = "discord:90" .. f }, comun)
+    verdad(d.motivo and d.motivo:find("S-GGGGGG", 1, true), "persona " .. (f - 10) .. " fuera")
+  end
+  local otra = intentar(a, en, 14, { license = equipoComun(9), discord = "discord:9011" }, comun)
+  verdad(otra.motivo and otra.motivo:find("S-GGGGGG", 1, true), "otra licencia de la misma persona no suma")
+  acusar(a, en)
+  Arnes.reiniciar(a, RAIZ, true)
+  engancharEnlace(en)
+  Arnes.avanzar(a, 500)
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "abierto")
+  Arnes.avanzar(a, 1200)
+  contestar(a, en, 1)
+  local cuarta = entrar(a, en, 15, { license = equipoComun(4) }, comun)
+  verdad(cuarta.hecho and cuarta.motivo == nil, "la cuarta entra")
+  Arnes.avanzar(a, 1100)
+  acusar(a, en)
+  Arnes.avanzar(a, 1100)
+  local avisos = {}
+  for _, x in ipairs(dePieza(en, "posible")) do if not x.b then avisos[#avisos + 1] = x end end
+  igual(#avisos, 1, "aviso al staff")
+  igual(avisos[1].e.i[1].h, hs("license", equipoComun(4)))
+  local primera = entrar(a, en, 16, { license = equipoComun(1), discord = "discord:9011" }, comun)
+  verdad(primera.hecho and primera.motivo == nil, "y desde entonces, las demás también")
+  local suya = Arnes.conectar(a, 17, { license = LIC_A }, comun)
+  Arnes.avanzar(a, 1100)
+  verdad(suya.motivo and suya.motivo:find("S-GGGGGG", 1, true), "la persona suspendida sigue fuera")
+end)
+
+prueba("sanciones: si Huddle ya la marcó como compartida, se respeta desde la primera persona", function()
+  local e = { i = "S-GGGGGG", f = 0, z = "", m = "Trampas", c = 1, h = { "i" .. hs("license", LIC_A), "k" .. hs("token", "3:comun"), "k" .. hs("token", "4:comun") } }
+  e.x = Huddle.hmac(KO, Huddle.sanciones.texto(SERV, SALC, e))
+  local a, en = conSanciones({ e })
+  local d = entrar(a, en, 11, { license = equipoComun(1) }, { "3:comun", "4:comun" })
+  verdad(d.hecho and d.motivo == nil, "entra")
+  Arnes.avanzar(a, 1100)
+  igual(#dePieza(en, "posible"), 1)
+  e.c = nil
+  verdad(not Huddle.sanciones.verificar(SERV, SALC, KO, e), "la marca va firmada")
+end)
+
+prueba("sanciones: sin enlace, lo pendiente se guarda en el KVP, aguanta un reinicio y sale al volver el enlace o por HTTPS, sin repetir (FS-T3b, 8)", function()
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A), "i" .. hs("discord", DISCORD) }) })
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "cerrado")
+  local cuerpos = {}
+  local ack = false
+  a.servidor = function(p)
+    if not p.url:find("/v1/lote", 1, true) then return 404, "" end
+    cuerpos[#cuerpos + 1] = p.cuerpo
+    local q = {}
+    for _, x in ipairs(p.cuerpo.cola or {}) do q[#q + 1] = x.q end
+    return 200, Arnes.json.encode({ v = 1, verificacion = "verificado", entradas = setmetatable({}, Arnes.lista), cola = ack and #q > 0 and q or nil })
+  end
+  local d = Arnes.conectar(a, 5, { license = LIC_B, discord = DISCORD }, { "3:nuevo" })
+  Arnes.avanzar(a, 1100)
+  verdad(d.motivo and d.motivo:find("S-AAAAAA", 1, true))
+  Arnes.disparar(a, "txAdmin:events:playerWarned", "", { author = "Ana", reason = "Calma", actionId = "W1", targetIds = { LIC_A }, targetName = "Moli" })
+  igual(#Huddle.estado.san.cola, 2)
+  local guardadas = 0
+  for k in pairs(a.kvp) do if k:sub(1, 10) == "huddle:sc:" then guardadas = guardadas + 1 end end
+  igual(guardadas, 2, "en el KVP")
+  Arnes.reiniciar(a, RAIZ, true)
+  engancharEnlace(en)
+  Arnes.avanzar(a, 12000)
+  igual(#Huddle.estado.san.cola, 2, "siguen tras reiniciar y sin acuse")
+  local visto
+  for _, c in ipairs(cuerpos) do if c.cola then visto = c.cola end end
+  igual(#visto, 2, "van por HTTPS")
+  igual(visto[1].t, "ampliar", "en orden")
+  igual(visto[2].t, "tx")
+  ack = true
+  Arnes.avanzar(a, 12000)
+  igual(#Huddle.estado.san.cola, 0, "con acuse se quitan")
+  for k in pairs(a.kvp) do verdad(k:sub(1, 10) ~= "huddle:sc:", "sin restos") end
+  Arnes.disparar(a, "txAdmin:events:playerWarned", "", { author = "Ana", reason = "Otra", actionId = "W2", targetIds = { LIC_A }, targetName = "Moli" })
+  local n = #dePieza(en, "tx")
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "abierto")
+  Arnes.avanzar(a, 1100)
+  igual(#dePieza(en, "tx"), n + 1, "al volver el enlace")
+  for i = 1, 230 do Arnes.disparar(a, "txAdmin:events:playerWarned", "", { author = "Ana", reason = "x", actionId = "T" .. i, targetIds = { LIC_A }, targetName = "Moli" }) end
+  igual(#Huddle.estado.san.cola, 200, "con tope")
+end)
+
+prueba("sanciones: apagar «Jugadores conectados» no quita las sanciones; apagar «Sanciones» sí, y lo dice en la consola", function()
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) })
+  recibir(a, { t = "permisos", panel = false, ordenes = false, sanciones = true, nombre = "Bahía Cobalto" })
+  igual(Huddle.estado.san.ix.total, 1)
+  local d = intentar(a, en, 5, { license = LIC_A })
+  verdad(d.motivo and d.motivo:find("S-AAAAAA", 1, true), "sigue fuera")
+  recibir(a, { t = "permisos", panel = true, ordenes = true, sanciones = false, nombre = "Bahía Cobalto" })
+  igual(Huddle.estado.san.ix.total, 0)
+  local visto = false
+  for _, l in ipairs(a.impresos) do if l:find("sanciones están apagadas", 1, true) then visto = true end end
+  verdad(visto, "consola")
+end)
+
+prueba("sanciones: al borrar la cuenta de Huddle el recurso olvida su huella", function()
+  local a, en = conSanciones({})
+  entrar(a, en, 5, { license = LIC_A })
+  Huddle.estado.jugadores[5].usuario = "01JUSUARIOAAAA"
+  Huddle.estado.huellas[5] = { sal = SAL, u = "01JUSUARIOAAAA", en = 0, k = {}, i = { { t = "license", h = hs("license", LIC_A) }, { t = "huddle", h = hs("huddle", "01JUSUARIOAAAA") } } }
+  recibir(a, { t = "olvida", h = hs("huddle", "01JUSUARIOAAAA") })
+  igual(Huddle.estado.jugadores[5].usuario, nil)
+  igual(Huddle.estado.huellas[5], nil)
+end)
+
+prueba("sanciones: con Huddle caído y tras reiniciar el recurso se sigue aplicando la última lista, respetando el fin (PS-12)", function()
+  local fin = (1765900000 + 3600) * 1000
+  local a = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }), sancion("S-CCCCCC", { "i" .. hs("license", LIC_B) }, fin) })
+  a.servidor = function() return 0, "" end
+  a.convars.huddle_si_cae = "abrir"
+  Arnes.reiniciar(a, RAIZ, true)
+  Arnes.avanzar(a, 500)
+  local d = Arnes.conectar(a, 5, { license = LIC_A })
+  Arnes.avanzar(a, 600)
+  verdad(d.hecho and d.motivo:find("S-AAAAAA", 1, true), "permanente")
+  local e = Arnes.conectar(a, 6, { license = LIC_B })
+  Arnes.avanzar(a, 600)
+  verdad(e.hecho and e.motivo:find("S-CCCCCC", 1, true), "vigente")
+  a.epoca = a.epoca + 3600
+  local g = Arnes.conectar(a, 7, { license = LIC_B })
+  Arnes.avanzar(a, 40000)
+  verdad(g.hecho and g.motivo == nil, "vencida: entra")
+end)
+
+prueba("sanciones: una lista tocada, cortada o de otra sal se ignora y se conserva la última buena", function()
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) })
+  local mala = lista(9, { sancion("S-DDDDDD", { "i" .. hs("license", LIC_C) }) })
+  mala.e[1].m = "otra cosa"
+  recibir(a, mala)
+  Arnes.avanzar(a, 1000)
+  igual(Huddle.estado.san.ix.total, 1)
+  verdad(Huddle.estado.san.ix.porId["S-AAAAAA"], "la buena sigue")
+  local vacia = lista(9, {})
+  vacia.firma = string.rep("0", 64)
+  recibir(a, vacia)
+  Arnes.avanzar(a, 1000)
+  igual(Huddle.estado.san.ix.total, 1, "vacía sin firma no borra nada")
+  recibir(a, lista(9, { sancion("S-DDDDDD", { "i" .. hs("license", LIC_C) }) }, 1, 2))
+  Arnes.avanzar(a, 1000)
+  igual(Huddle.estado.san.ix.total, 1, "incompleta")
+  local malo = cambio(8, {}, { "S-AAAAAA" })
+  malo.firma = string.rep("0", 64)
+  recibir(a, malo)
+  igual(Huddle.estado.san.ix.total, 1, "cambio sin firma")
+  local d = intentar(a, en, 5, { license = LIC_A })
+  verdad(d.motivo:find("S-AAAAAA", 1, true), "sigue bloqueando")
+  local avisado = 0
+  for _, l in ipairs(a.impresos) do if l:find("no es válida", 1, true) then avisado = avisado + 1 end end
+  verdad(avisado >= 2, "consola")
+end)
+
+prueba("sanciones: un cambio pone y quita sin pedir la lista entera; si falta uno, la pide", function()
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) })
+  recibir(a, cambio(8, { sancion("S-EEEEEE", { "i" .. hs("license", LIC_B) }) }, { "S-AAAAAA" }))
+  igual(Huddle.estado.san.v, 8)
+  igual(Huddle.estado.san.ix.total, 1)
+  local d = intentar(a, en, 5, { license = LIC_A })
+  verdad(d.hecho and d.motivo == nil or #d.tarjetas > 0, "levantada: entra al momento")
+  local n = #deTipo(en, "sanciones")
+  recibir(a, cambio(12, { sancion("S-FFFFFF", { "i" .. hs("license", LIC_C) }) }))
+  igual(#deTipo(en, "sanciones"), n + 1, "pide la lista")
+  igual(Huddle.estado.san.ix.total, 1)
+end)
+
+prueba("sanciones: al suspender a quien está dentro sale con su motivo, y por equipo no se saca a un grupo entero", function()
+  local a, en = conSanciones({})
+  a.convars.sv_maxclients = "64"
+  for f = 11, 15 do entrar(a, en, f, { license = "license:" .. string.rep(tostring(f - 10), 40) }, { "3:comun", "4:comun" }) end
+  entrar(a, en, 5, { license = LIC_A }, { "3:solo" })
+  recibir(a, cambio(8, { sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) }))
+  Arnes.avanzar(a, 3000)
+  igual(#a.expulsados, 1)
+  igual(a.expulsados[1].f, 5)
+  verdad(a.expulsados[1].motivo:find("S-AAAAAA", 1, true))
+  recibir(a, cambio(9, { sancion("S-GGGGGG", { "i" .. hs("license", LIC_B), "k" .. hs("token", "3:comun"), "k" .. hs("token", "4:comun") }) }))
+  Arnes.avanzar(a, 3000)
+  igual(#a.expulsados, 1, "cinco a la vez: nadie fuera")
+  local visto = false
+  for _, l in ipairs(a.impresos) do if l:find("más de 3 personas", 1, true) then visto = true end end
+  verdad(visto, "consola")
+  local avisos, vistos = 0, {}
+  for _ = 1, 3 do
+    acusar(a, en)
+    Arnes.avanzar(a, 1100)
+  end
+  for _, x in ipairs(dePieza(en, "posible")) do
+    if not x.b and not vistos[x.e.f] then
+      vistos[x.e.f] = true
+      avisos = avisos + 1
+    end
+  end
+  igual(avisos, 5, "avisa de las cinco")
+end)
+
+prueba("sanciones: la que llega con la persona en la pantalla de carga se aplica al entrar, por identidad y por equipo (B2)", function()
+  local a, en = conSanciones({})
+  local uno = intentar(a, en, 65001, { license = LIC_A }, { "3:uno" })
+  local dos = intentar(a, en, 65002, { license = LIC_B }, { "3:comun", "4:comun" })
+  local tres = intentar(a, en, 65003, { license = LIC_C }, { "3:otro", "4:comun" })
+  for _, d in ipairs({ uno, dos, tres }) do
+    for _ = 1, 30 do
+      if d.hecho then break end
+      if d.responder then
+        d.responder({ accion = "entendido" })
+        d.responder = nil
+      end
+      Arnes.avanzar(a, 250)
+    end
+    verdad(d.hecho and d.motivo == nil, "pasa la conexión")
+  end
+  recibir(a, cambio(8, { sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }), sancion("S-GGGGGG", { "i" .. hs("license", "license:" .. string.rep("9", 40)), "k" .. hs("token", "3:comun"), "k" .. hs("token", "4:comun") }) }))
+  Arnes.avanzar(a, 3000)
+  igual(#a.expulsados, 0, "aún cargando")
+  Arnes.unir(a, 65001, 5)
+  Arnes.unir(a, 65002, 6)
+  Arnes.unir(a, 65003, 7)
+  Arnes.avanzar(a, 1100)
+  igual(#a.expulsados, 2)
+  igual(a.expulsados[1].f, 5)
+  verdad(a.expulsados[1].motivo:find("S-AAAAAA", 1, true), "por identidad")
+  igual(a.expulsados[2].f, 6)
+  verdad(a.expulsados[2].motivo:find("S-GGGGGG", 1, true), "por equipo")
+  verdad(Huddle.estado.jugadores[7], "con una sola huella entra")
+  Arnes.avanzar(a, 1100)
+  local avisado = false
+  for _, x in ipairs(dePieza(en, "posible")) do if x.s == "S-GGGGGG" and x.e.f == 7 and not x.b then avisado = true end end
+  verdad(avisado, "y se avisa al staff")
+end)
+
+prueba("sanciones: órdenes suspender, acortar y levantar con su línea en la consola; con otra persona en el número no se saca a nadie", function()
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) })
+  Arnes.avanzar(a, 3000)
+  a.epoca = 1765900000
+  a.reloj = 5000
+  local function resultado(id)
+    for _, m in ipairs(en.enviados) do if m.t == "resultado" and m.id == id then return m end end
+  end
+  a.jugadores[5] = { ids = { license = LIC_A }, vivo = true, nombre = "Moli", tokens = {} }
+  Huddle.estado.jugadores[5] = { licencia = LIC_A }
+  local d = Arnes.json.encode({ s = "S-AAAAAA", n = "Moli", por = "Rafa", texto = "3.2 Conducción" })
+  Huddle.estado.staff.refs[5] = { r = "J-AAAAAA", m = 0 }
+  recibir(a, { t = "orden", o = ordenStaff("suspender_siempre", 5, Arnes.json.encode({ s = "S-AAAAAA", n = "Moli", r = "J-BBBBBB" }), "3000000000000009") })
+  igual(resultado("3000000000000009").estado, "objetivo_cambiado", "la ficha es de otra persona")
+  igual(#a.expulsados, 0)
+  recibir(a, { t = "orden", o = ordenStaff("suspender_siempre", 5, d, "3000000000000001") })
+  igual(resultado("3000000000000001").estado, "hecho")
+  igual(a.expulsados[1].f, 5)
+  a.jugadores[5].ids.license = LIC_B
+  recibir(a, { t = "orden", o = ordenStaff("suspender", 5, d, "3000000000000002") })
+  igual(resultado("3000000000000002").estado, "objetivo_cambiado")
+  igual(#a.expulsados, 1)
+  recibir(a, { t = "orden", o = ordenStaff("levantar", 5, d, "3000000000000003") })
+  igual(resultado("3000000000000003").estado, "objetivo_cambiado")
+  local o = ordenStaff("levantar", 5, d, "3000000000000004")
+  o.f, o.hl = nil, nil
+  o.firma = Huddle.hmac(KO, Huddle.ordenes.texto(SERV, o))
+  recibir(a, { t = "orden", o = o })
+  igual(resultado("3000000000000004").estado, "fallo", "aún está en la lista")
+  recibir(a, cambio(8, {}, { "S-AAAAAA" }))
+  o.id = "3000000000000005"
+  o.firma = Huddle.hmac(KO, Huddle.ordenes.texto(SERV, o))
+  recibir(a, { t = "orden", o = o })
+  igual(resultado("3000000000000005").estado, "hecho")
+  verdad(a.impresos[#a.impresos]:find("Rafa · suspensión levantada · S-AAAAAA Moli", 1, true), "consola")
+end)
+
+prueba("sanciones: la cuenta de Huddle también reconoce a quien vuelve con otra licencia", function()
+  local a, en = conSanciones({ sancion("S-HHHHHH", { "i" .. hs("license", LIC_C), "i" .. hs("huddle", "01JUSUARIOAAAA") }) })
+  local d = intentar(a, en, 5, { license = LIC_A })
+  verdad(d.hecho and d.motivo and d.motivo:find("S-HHHHHH", 1, true), "bloqueada por la cuenta")
+end)
+
+prueba("sanciones: un fallo al comprobar no deja fuera a nadie, y sin puesto de staff no se aplica ni se guarda nada", function()
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) })
+  Huddle.estado.san.ix.ids = nil
+  local d = entrar(a, en, 5, { license = LIC_B })
+  verdad(d.hecho and d.motivo == nil, "entra")
+  recibir(a, { t = "permisos", panel = false, ordenes = false, nombre = "Bahía Cobalto" })
+  igual(Huddle.estado.san.ix.total, 0)
+  for k in pairs(a.kvp) do verdad(k:sub(1, 10) ~= "huddle:sa:", "sin restos") end
+  local e = intentar(a, en, 6, { license = LIC_A })
+  verdad(e.hecho and e.motivo == nil, "entra")
+end)
+
+prueba("sanciones: por HTTPS la lista llega con la clave y la sal, y solo se pide con el puesto encendido", function()
+  local pedidas = {}
+  local parte
+  local a = montar(function(p)
+    if not p.url:find("/v1/lote", 1, true) then return 404, "" end
+    if p.cuerpo.sanciones then pedidas[#pedidas + 1] = p.cuerpo end
+    return 200, Arnes.json.encode({ v = 1, verificacion = "verificado", entradas = setmetatable({}, Arnes.lista), sanciones = p.cuerpo.sanciones and { k = KO, sal = SAL, v = 4, partes = { parte } } or nil })
+  end)
+  parte = lista(4, { sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) })
+  Arnes.avanzar(a, 3000)
+  igual(#pedidas, 0, "apagado: no pide")
+  Huddle.estado.staff.sanciones = true
+  Arnes.avanzar(a, 602000)
+  igual(#pedidas, 1)
+  igual(pedidas[1].version, "1.5.0")
+  igual(pedidas[1].sanciones.z, "Europe/Madrid")
+  igual(Huddle.estado.san.v, 4)
+  verdad(Huddle.estado.san.ix.porId["S-AAAAAA"])
+end)
+
+prueba("txAdmin: sanción, aviso, expulsión y retirada se copian con huellas y su referencia, sin identificadores en claro", function()
+  local a, en = conSanciones({})
+  entrar(a, en, 5, { license = LIC_A, discord = DISCORD }, { "3:uno" })
+  Arnes.disparar(a, "txAdmin:events:playerBanned", "", { author = "Ana", reason = "Trampas", actionId = "B1A2-C3D4", expiration = 1766000000, targetNetId = 5, targetIds = { LIC_A, DISCORD, "ip:203.0.113.7" }, targetHwids = { "3:uno" }, targetName = "Moli" })
+  Arnes.disparar(a, "txAdmin:events:playerWarned", "", { author = "Ana", reason = "Calma", actionId = "W1A2-C3D4", targetNetId = 5, targetIds = { LIC_A }, targetName = "Moli" })
+  Arnes.disparar(a, "txAdmin:events:playerKicked", "", { target = 5, author = "Ana", reason = "Fuera" })
+  Arnes.disparar(a, "txAdmin:events:playerKicked", "", { target = -1, author = "Ana", reason = "Todos" })
+  Arnes.disparar(a, "txAdmin:events:actionRevoked", "", { actionId = "B1A2-C3D4", actionType = "ban", playerIds = { LIC_A }, playerHwids = {}, revokedBy = "Rafa" })
+  Arnes.disparar(a, "txAdmin:events:playerBanned", 7, { author = "Falso", reason = "x", actionId = "ZZZZ", targetIds = { LIC_A } })
+  Arnes.avanzar(a, 1100)
+  local m = dePieza(en, "tx")
+  igual(#m, 4)
+  igual(m[1].a, "sancion")
+  igual(m[1].id, "B1A2-C3D4")
+  igual(m[1].fin, 1766000000000)
+  igual(#m[1].i, 2, "la IP no cuenta")
+  igual(m[1].k[1], hs("token", "3:uno"))
+  igual(m[2].a, "aviso")
+  igual(m[3].a, "expulsion")
+  igual(m[3].id, nil)
+  igual(m[4].a, "revocada")
+  igual(m[4].au, "Rafa")
+  local texto = Arnes.json.encode(m)
+  verdad(not texto:find(LIC_A, 1, true) and not texto:find("123456", 1, true) and not texto:find("203.0.113.7", 1, true) and not texto:find("3:uno", 1, true), "nada en claro")
 end)
 
 io.write(string.format("\n%d pruebas, %d fallos\n", total, fallos))

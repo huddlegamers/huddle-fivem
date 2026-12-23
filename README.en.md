@@ -13,6 +13,7 @@ Open-source Lua server resource that connects your FiveM server to your Huddle G
 - **Priority queue by role**, with reserved slots for staff and a few minutes of priority for people who drop.
 - **txAdmin restart countdown** in the community sidebar on Huddle.
 - **Staff desk (from 1.4.0).** If the community owner turns it on in Huddle, staff see live who's playing (name, number, ping, time on this session and whether they've linked their account), open each player's record and can message, warn, remove, revive or freeze them from Huddle.
+- **Sanctions (from 1.5.0).** Staff suspend from Huddle, with a reason, a duration and evidence. The resource stores the signed list and applies it on connect, even if Huddle doesn't respond.
 - **Chat notices with Huddle RP.** txAdmin notices (scheduled or cancelled restart, shutdown, bans, kicks, warnings and announcements) and server joins and leaves, grouped every 2 minutes, show up in the channels you pick in your community.
 
 Huddle Gamers is a tool for your community: the resource doesn't sell advantages, doesn't show in-game ads and doesn't charge for the allowlist or queue priority, which only depend on the roles you give. Huddle+ gives nothing inside FiveM. If you charge for anything on your server, follow the Cfx.re creator rules: no selling advantages and no ads or sponsorships inside the game.
@@ -62,6 +63,21 @@ It's turned on in Huddle, not in `server.cfg`: in the server window, **Resource 
 - **Notice on join.** The first time someone joins with the desk on, the connection screen tells them what the server keeps, with a **Got it** button (20 seconds at most; then it carries on by itself). The resource remembers in its `KVP` that they saw it, by license fingerprint, and shows it again if the text changes. That mark carries the date and is deleted by itself if the person doesn't come back within a year. Say it in your server rules too.
 - **`/privacy`** (or `/privacidad`) shows that text and the link to the policy. **`/privacy delete`** (or `/privacidad borrar`) gives the player a 30-minute code to delete their record at huddlegamers.com/en/privacidad/fivem, without an account and without giving any more data. You'll get a notice for every deletion.
 
+## Sanctions (from 1.5.0)
+
+They come with the staff desk: you don't need to touch `server.cfg`. They're issued, shortened and lifted on Huddle, and a person always decides.
+
+- **Signed list.** Huddle sends each active suspension with its reference, end, message, the person's fingerprints and an HMAC-SHA256 signature with the same key as orders. The resource checks every signature, stores the list in its `KVP` and applies it itself. If a list arrives cut short, tampered with or with another server's salt, it's ignored, the console says so and the last good one stays. With Huddle down, each suspension ends on time.
+- **On connect**, before the allowlist and the queue, it compares the fingerprints of whoever joins. If an identifier or their Huddle account matches, they can't join and see the reason, the end and the reference; their new fingerprints are added to the suspension. If only 2 device fingerprints match, they can't join either, but their fingerprints aren't added. If a single device fingerprint matches, they join and staff get a notice to decide.
+- **Shared computers.** The resource counts the different people who have matched a suspension by device only, even if they aren't there at the same time and across restarts. If there are more than 3, it lets them all in, both on connect and those already playing, and staff see them in Sanctions. The IP is never used.
+- **Someone who is inside** is removed when the suspension arrives, with the same rules.
+- **Without a connection to Huddle**, notices and txAdmin copies are kept in the `KVP` (200 at most) and sent when the link is back or over HTTPS.
+- **If something fails** while checking someone's sanctions, they're let in and the console says so: an error doesn't lock everyone out.
+- **txAdmin.** The resource listens to `playerBanned`, `playerWarned`, `playerKicked` and `actionRevoked` and copies them to the Huddle record with the reason and who issued it. Identifiers and tokens are turned into fingerprints inside the server. Huddle doesn't create or lift bans in txAdmin: they're two separate lists.
+- If you turn off **Sanctions** or the staff desk, or remove the server, the resource deletes the list: suspended people can join again. Turning off only **Connected players and profile** doesn't affect sanctions.
+
+**To update from 1.4.0**, replace the `huddle` folder and restart the server. With 1.4.0, Huddle doesn't let you sanction; everything else stays the same.
+
 ## Settings in `server.cfg`
 
 | Convar | Default | What it does |
@@ -74,6 +90,7 @@ It's turned on in Huddle, not in `server.cfg`: in the server window, **Resource 
 | `huddle_si_cae` | `cerrar` | What to do if Huddle isn't responding **and** there's no saved list yet: `cerrar` (nobody gets in, not even staff, until Huddle responds for the first time) or `abrir` (anyone gets in). Once there's a saved list, the list decides: until it expires (7 days) the people on it can join, and after that only its staff |
 | `huddle_enlace` | `auto` | `auto` opens the live link to Huddle when the server is verified; `http` turns it off and the resource only uses HTTPS |
 | `huddle_esx_grupos` | `admin` | ESX only: ESX groups Huddle manages, highest first (for example `superadmin,admin`) |
+| `huddle_zona` | `Europe/Madrid` | Time zone used to show when a suspension ends (for example `America/New_York`) |
 
 Everything else is set on Huddle, under **Huddle resource**: what the key can do, the allowlist role, staff roles, ACE groups, priority, reserved slots and priority minutes after a drop.
 
