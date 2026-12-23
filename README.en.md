@@ -14,6 +14,7 @@ Open-source Lua server resource that connects your FiveM server to your Huddle G
 - **txAdmin restart countdown** in the community sidebar on Huddle.
 - **Staff desk (from 1.4.0).** If the community owner turns it on in Huddle, staff see live who's playing (name, number, ping, time on this session and whether they've linked their account), open each player's record and can message, warn, remove, revive or freeze them from Huddle.
 - **Sanctions (from 1.5.0).** Staff suspend from Huddle, with a reason, a duration and evidence. The resource stores the signed list and applies it on connect, even if Huddle doesn't respond.
+- **Live map (from 1.6.0).** If you turn it on, staff with permission see in Huddle where each player is while they're looking. Off by default. No position is stored.
 - **Chat notices with Huddle RP.** txAdmin notices (scheduled or cancelled restart, shutdown, bans, kicks, warnings and announcements) and server joins and leaves, grouped every 2 minutes, show up in the channels you pick in your community.
 
 Huddle Gamers is a tool for your community: the resource doesn't sell advantages, doesn't show in-game ads and doesn't charge for the allowlist or queue priority, which only depend on the roles you give. Huddle+ gives nothing inside FiveM. If you charge for anything on your server, follow the Cfx.re creator rules: no selling advantages and no ads or sponsorships inside the game.
@@ -78,6 +79,24 @@ They come with the staff desk: you don't need to touch `server.cfg`. They're iss
 
 **To update from 1.4.0**, replace the `huddle` folder and restart the server. With 1.4.0, Huddle doesn't let you sanction; everything else stays the same.
 
+## Live map (from 1.6.0)
+
+It's off by default and needs both things: the community owner, with two-step verification on, turning on **Live map** in Huddle, under **Allowlist and ACE roles**, and this line in `server.cfg` before `ensure huddle`:
+
+```cfg
+set huddle_mapa 1
+```
+
+It needs the staff desk on and OneSync. In Huddle, people with the **View the staff desk** and **View the server map** permissions can see it, 5 at a time at most. Opening it, closing it and following someone go into the **Log**.
+
+- **What it reads.** Each player's position, heading, speed, vehicle type (car, motorbike, aircraft or boat) and instance (`routing bucket`), always from the server. `cliente.lua` isn't involved in reading it.
+- **When.** Only while someone on staff is looking: every 2 seconds up to 500 players, every 3 up to 1,000 and every 5 above that. Someone being followed, every second. With nobody looking, no position leaves the server.
+- **What it costs.** Reading is spread across ticks, 250 players at most in each. If the server is struggling (3 ticks over 100 ms within 10 seconds, or one over 250), the map rests for 30 seconds and says so in Huddle.
+- **Footfall layer.** To show where people pass without saying who or when, with the map on the resource checks every 5 seconds, only in its memory, which 25-metre cell each person is in. When the hour ends it sends Huddle only the cells that 3 or more different people went through, with no names, counts or times, and only if at least 10 people played in that hour. Then it forgets everything. Huddle adds it to the map the next day.
+- **Notice on join.** With `huddle_mapa 1`, the text also says that staff see your position on the map, so it's shown once more to people who had already seen it. Anyone already inside when the map is turned on sees it once on screen and in the chat.
+
+**To update from 1.5.0**, replace the `huddle` folder and restart the server. With an earlier version, Huddle says the map needs 1.6.0 and everything else stays the same.
+
 ## Settings in `server.cfg`
 
 | Convar | Default | What it does |
@@ -91,6 +110,7 @@ They come with the staff desk: you don't need to touch `server.cfg`. They're iss
 | `huddle_enlace` | `auto` | `auto` opens the live link to Huddle when the server is verified; `http` turns it off and the resource only uses HTTPS |
 | `huddle_esx_grupos` | `admin` | ESX only: ESX groups Huddle manages, highest first (for example `superadmin,admin`) |
 | `huddle_zona` | `Europe/Madrid` | Time zone used to show when a suspension ends (for example `America/New_York`) |
+| `huddle_mapa` | `0` | With `1`, allows the live map. You also have to turn it on in Huddle |
 
 Everything else is set on Huddle, under **Huddle resource**: what the key can do, the allowlist role, staff roles, ACE groups, priority, reserved slots and priority minutes after a drop.
 
@@ -125,7 +145,7 @@ A server's notices only go to its own community. If you remove Huddle RP in Sett
 
 ## Data
 
-The resource sends Huddle the Rockstar license (`license:`) and, if present, the Cfx.re identifier (`fivem:`) of whoever connects, plus the list of linked players currently in (their player number and Huddle identifier). With chat notices on, it also sends txAdmin notices as txAdmin gives them (who issued them, the reason and the in-game name of the person affected) and who joins and leaves (only their Huddle identifier, if they have one). Nothing else: no IPs and no in-game chat. Huddle only uses that player list and those joins and leaves for people with a linked account in your community who have already joined that server; for anyone else it returns no name and no roles. To remove groups after a restart, the resource stores on your server (in its `KVP` store) the player number, license, Huddle identifier and groups of whoever is in, and deletes it when nobody is left. The list saved in `cache-lista.json` only holds SHA-256 hashes of licenses, signed by Huddle with a key derived from yours: if anyone edits it, the resource discards it. With the staff desk on, it also sends, for each player who joins, their in-game name and **fingerprints** of their identifiers (license, license 2, Discord, Cfx.re and Steam) and of up to 6 device tokens: the resource computes on your server a SHA-256 of each one mixed with a salt specific to your server that Huddle gives it, and only sends 16 bytes; never the IP or identifiers in clear. With that Huddle keeps a minimum record that's deleted one year after the last visit. While a staff member is looking, it sends the player list (number, name, ping, seconds on this session, the first 8 characters of the license fingerprint and whether they've linked their account), which Huddle doesn't store. More in the Huddle Gamers privacy policy, sections 2.18 and 2.19.
+The resource sends Huddle the Rockstar license (`license:`) and, if present, the Cfx.re identifier (`fivem:`) of whoever connects, plus the list of linked players currently in (their player number and Huddle identifier). With chat notices on, it also sends txAdmin notices as txAdmin gives them (who issued them, the reason and the in-game name of the person affected) and who joins and leaves (only their Huddle identifier, if they have one). Nothing else: no IPs and no in-game chat. Huddle only uses that player list and those joins and leaves for people with a linked account in your community who have already joined that server; for anyone else it returns no name and no roles. To remove groups after a restart, the resource stores on your server (in its `KVP` store) the player number, license, Huddle identifier and groups of whoever is in, and deletes it when nobody is left. The list saved in `cache-lista.json` only holds SHA-256 hashes of licenses, signed by Huddle with a key derived from yours: if anyone edits it, the resource discards it. With the staff desk on, it also sends, for each player who joins, their in-game name and **fingerprints** of their identifiers (license, license 2, Discord, Cfx.re and Steam) and of up to 6 device tokens: the resource computes on your server a SHA-256 of each one mixed with a salt specific to your server that Huddle gives it, and only sends 16 bytes; never the IP or identifiers in clear. With that Huddle keeps a minimum record that's deleted one year after the last visit. While a staff member is looking, it sends the player list (number, name, ping, seconds on this session, the first 8 characters of the license fingerprint and whether they've linked their account), which Huddle doesn't store. With the map on it also sends, while a staff member is looking at it, each player's position, heading, speed, vehicle type and instance, which Huddle doesn't store either, and once an hour the 25-metre cells that 3 or more different people went through, without saying who. More in the Huddle Gamers privacy policy, sections 2.18 and 2.19.
 
 ## Troubleshooting
 
@@ -136,6 +156,8 @@ The resource sends Huddle the Rockstar license (`license:`) and, if present, the
 - **Nobody can join when Huddle isn't responding**: it's the first start and there's no saved list yet. Wait for it to connect once, or set `huddle_si_cae abrir` in the meantime, and switch back to `cerrar` once it works: with `abrir`, while there's no saved list, anyone gets in.
 - **Someone with the role can't join when Huddle isn't responding**: they had never joined this server with a linked account, so they aren't on the saved list. They'll get in once Huddle is back.
 - **Huddle goes down while someone is looking at the link code**: after two attempts with no answer, the resource decides with the saved list instead of waiting out the code's 10 minutes.
+- **The map says a line is missing in `server.cfg`**: add `set huddle_mapa 1` before `ensure huddle` and restart the resource.
+- **The map says it needs OneSync**: turn it on with `set onesync on` and restart the server. Without OneSync, the server doesn't know where each player is.
 
 ## Tests
 

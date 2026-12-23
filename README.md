@@ -14,6 +14,7 @@ Recurso de servidor, en Lua y de código abierto, que conecta tu servidor de Fiv
 - **Cuenta atrás del reinicio de txAdmin** en el lateral de la comunidad en Huddle.
 - **Puesto de staff (desde la 1.4.0).** Si el dueño de la comunidad lo enciende en Huddle, el staff ve en directo quién está jugando (nombre, número, ping, tiempo de esta sesión y si tiene la cuenta vinculada), abre la ficha de cada jugador y puede mandarle un mensaje, avisarle, expulsarle, revivirle o congelarle desde Huddle.
 - **Sanciones (desde la 1.5.0).** El staff suspende desde Huddle, con motivo, duración y pruebas. El recurso guarda la lista firmada y la aplica al conectar, también si Huddle no responde.
+- **Mapa en directo (desde la 1.6.0).** Si lo enciendes, el staff con permiso ve en Huddle dónde está cada jugador mientras lo mira. Apagado de serie. Ninguna posición se guarda.
 - **Avisos en el chat con Huddle RP.** Los avisos de txAdmin (reinicio programado o cancelado, apagado, sanciones, expulsiones, avisos y anuncios) y las entradas y salidas del servidor, agrupadas cada 2 minutos, salen en los canales que elijas de tu comunidad.
 
 Huddle Gamers es una herramienta para tu comunidad: el recurso no vende ventajas, no pone anuncios en el juego y no cobra por la lista blanca ni por la prioridad en la cola, que solo dependen de los roles que das tú. Huddle+ no da nada dentro de FiveM. Si cobras algo en tu servidor, sigue las normas de Cfx.re para creadores: nada de vender ventajas ni de poner anuncios o patrocinios dentro del juego.
@@ -78,6 +79,24 @@ Van con el puesto de staff: no hay que tocar `server.cfg`. Se ponen, se acortan 
 
 **Para actualizar desde la 1.4.0**, cambia la carpeta `huddle` y reinicia el servidor. Con la 1.4.0, Huddle no deja sancionar; todo lo demás sigue igual.
 
+## Mapa en directo (desde la 1.6.0)
+
+Está apagado de serie y hacen falta las dos cosas: que el dueño de la comunidad, con la verificación en dos pasos activada, encienda **Mapa en directo** en Huddle, en **Lista blanca y roles ACE**, y poner esta línea en `server.cfg` antes de `ensure huddle`:
+
+```cfg
+set huddle_mapa 1
+```
+
+Necesita el puesto de staff encendido y OneSync. En Huddle lo ve quien tenga los permisos **Ver el puesto de staff** y **Ver el mapa del servidor**, 5 personas a la vez como mucho. Abrirlo, cerrarlo y seguir a alguien queda en el **Registro**.
+
+- **Qué lee.** De cada jugador, su posición, su rumbo, su velocidad, el tipo de vehículo (coche, moto, aeronave o barco) y su instancia (`routing bucket`), siempre desde el servidor. `cliente.lua` no interviene en la lectura.
+- **Cuándo.** Solo mientras alguien del staff mira: cada 2 segundos hasta 500 jugadores, cada 3 hasta 1.000 y cada 5 con más. A quien se sigue, cada segundo. Sin nadie mirando no sale ninguna posición.
+- **Cuánto cuesta.** La lectura se reparte entre ticks, 250 jugadores como mucho en cada uno. Si el servidor va justo (3 ticks de más de 100 ms en 10 segundos, o uno de más de 250), el mapa descansa 30 segundos y lo dice en Huddle.
+- **Capa de paso.** Para enseñar por dónde pasa la gente sin decir quién ni cuándo, con el mapa encendido el recurso mira cada 5 segundos, solo en su memoria, en qué celda de 25 metros está cada persona. Al acabar la hora manda a Huddle únicamente las celdas por las que pasaron 3 personas distintas o más, sin nombres, cuentas ni horas, y solo si en esa hora jugaron al menos 10. Luego lo olvida todo. Huddle lo añade al mapa al día siguiente.
+- **Aviso al entrar.** Con `huddle_mapa 1`, el texto dice también que el staff ve la posición en el mapa, así que sale una vez más a quien ya lo había visto. A quien ya está dentro cuando se enciende, se lo enseña una vez en pantalla y en el chat.
+
+**Para actualizar desde la 1.5.0**, cambia la carpeta `huddle` y reinicia el servidor. Con una versión anterior, Huddle dice que el mapa necesita la 1.6.0 y todo lo demás sigue igual.
+
 ## Ajustes en `server.cfg`
 
 | Convar | Por defecto | Qué hace |
@@ -91,6 +110,7 @@ Van con el puesto de staff: no hay que tocar `server.cfg`. Se ponen, se acortan 
 | `huddle_enlace` | `auto` | `auto` abre el enlace permanente con Huddle cuando el servidor está verificado; `http` lo apaga y el recurso solo usa HTTPS |
 | `huddle_esx_grupos` | `admin` | Solo con ESX: grupos de ESX que gestiona Huddle, del más alto al más bajo (por ejemplo `superadmin,admin`) |
 | `huddle_zona` | `Europe/Madrid` | Zona horaria con la que sale el fin de una suspensión (por ejemplo `America/Mexico_City`) |
+| `huddle_mapa` | `0` | Con `1`, permite el mapa en directo. Hace falta además encenderlo en Huddle |
 
 El resto se ajusta en Huddle, en **Recurso de Huddle**: qué puede hacer la clave, el rol de la lista blanca, los roles de staff, los grupos ACE, la prioridad, las plazas reservadas y los minutos de prioridad tras caerse.
 
@@ -125,7 +145,7 @@ Lo de un servidor solo sale en su comunidad. Si quitas Huddle RP en Ajustes > Ay
 
 ## Datos
 
-El recurso manda a Huddle la licencia de Rockstar (`license:`) y, si existe, el identificador de Cfx.re (`fivem:`) de quien conecta, y la lista de jugadores vinculados que están dentro (su número de jugador y su identificador de Huddle). Con los avisos en el chat encendidos manda además los avisos de txAdmin tal como los da txAdmin (quién los pone, el motivo y el nombre en el juego de la persona afectada) y quién entra y sale (solo su identificador de Huddle, si lo tiene). Nada más: ni IP, ni chat del juego. Huddle solo usa esa lista de jugadores y esas entradas y salidas para quien tiene la cuenta vinculada en tu comunidad y ya ha entrado en ese servidor; de los demás no da nombre ni roles. Para quitar los grupos tras un reinicio, el recurso guarda en tu servidor (en su almacén `KVP`) el número de jugador, la licencia, el identificador de Huddle y los grupos de quien está dentro, y lo borra cuando no queda nadie. La lista guardada en `cache-lista.json` solo tiene huellas SHA-256 de las licencias, firmadas por Huddle con una clave que sale de la tuya: si alguien la toca, el recurso la descarta. Con el puesto de staff encendido manda además, de cada jugador que entra, su nombre en el juego y **huellas** de sus identificadores (licencia, licencia 2, Discord, Cfx.re y Steam) y de hasta 6 tokens de su equipo: el recurso calcula en tu servidor un SHA-256 de cada uno mezclado con una sal propia de tu servidor que le da Huddle, y solo manda 16 bytes; nunca la IP ni los identificadores en claro. Con eso Huddle guarda una ficha mínima que se borra un año después de la última visita. Mientras alguien del staff mira, manda la lista de jugadores (número, nombre, ping, segundos de esta sesión, los 8 primeros caracteres de la huella de la licencia y si tiene la cuenta vinculada), que Huddle no guarda. Más detalles en la política de privacidad de Huddle Gamers, apartados 2.18 y 2.19.
+El recurso manda a Huddle la licencia de Rockstar (`license:`) y, si existe, el identificador de Cfx.re (`fivem:`) de quien conecta, y la lista de jugadores vinculados que están dentro (su número de jugador y su identificador de Huddle). Con los avisos en el chat encendidos manda además los avisos de txAdmin tal como los da txAdmin (quién los pone, el motivo y el nombre en el juego de la persona afectada) y quién entra y sale (solo su identificador de Huddle, si lo tiene). Nada más: ni IP, ni chat del juego. Huddle solo usa esa lista de jugadores y esas entradas y salidas para quien tiene la cuenta vinculada en tu comunidad y ya ha entrado en ese servidor; de los demás no da nombre ni roles. Para quitar los grupos tras un reinicio, el recurso guarda en tu servidor (en su almacén `KVP`) el número de jugador, la licencia, el identificador de Huddle y los grupos de quien está dentro, y lo borra cuando no queda nadie. La lista guardada en `cache-lista.json` solo tiene huellas SHA-256 de las licencias, firmadas por Huddle con una clave que sale de la tuya: si alguien la toca, el recurso la descarta. Con el puesto de staff encendido manda además, de cada jugador que entra, su nombre en el juego y **huellas** de sus identificadores (licencia, licencia 2, Discord, Cfx.re y Steam) y de hasta 6 tokens de su equipo: el recurso calcula en tu servidor un SHA-256 de cada uno mezclado con una sal propia de tu servidor que le da Huddle, y solo manda 16 bytes; nunca la IP ni los identificadores en claro. Con eso Huddle guarda una ficha mínima que se borra un año después de la última visita. Mientras alguien del staff mira, manda la lista de jugadores (número, nombre, ping, segundos de esta sesión, los 8 primeros caracteres de la huella de la licencia y si tiene la cuenta vinculada), que Huddle no guarda. Con el mapa encendido manda además, mientras alguien del staff lo mira, la posición, el rumbo, la velocidad, el tipo de vehículo y la instancia de cada jugador, que Huddle tampoco guarda, y una vez por hora las celdas de 25 metros por las que pasaron 3 personas distintas o más, sin decir quiénes. Más detalles en la política de privacidad de Huddle Gamers, apartados 2.18 y 2.19.
 
 ## Problemas frecuentes
 
@@ -136,6 +156,8 @@ El recurso manda a Huddle la licencia de Rockstar (`license:`) y, si existe, el 
 - **Nadie entra cuando Huddle no responde**: es la primera vez que arranca y aún no hay lista guardada. Espera a que se conecte una vez o pon `huddle_si_cae abrir` mientras tanto, y vuelve a `cerrar` cuando funcione: con `abrir`, mientras no haya lista guardada, entra cualquiera.
 - **Alguien con el rol no entra cuando Huddle no responde**: nunca había entrado en este servidor con la cuenta vinculada, así que no está en la lista guardada. Entrará cuando Huddle vuelva.
 - **Huddle cae mientras alguien ve el código para vincular**: tras dos intentos sin respuesta, el recurso decide con la lista guardada en vez de esperar los 10 minutos del código.
+- **El mapa dice que falta una línea en `server.cfg`**: pon `set huddle_mapa 1` antes de `ensure huddle` y reinicia el recurso.
+- **El mapa dice que necesita OneSync**: enciéndelo con `set onesync on` y reinicia el servidor. Sin OneSync, el servidor no sabe dónde está cada jugador.
 
 ## Pruebas
 

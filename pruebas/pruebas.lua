@@ -1154,6 +1154,18 @@ prueba("aviso al entrar: sale una vez por persona, con Entendido, y vuelve a sal
   igual(#d3.tarjetas, 1, "al cambiar el texto vuelve a salir")
 end)
 
+prueba("aviso al entrar: con huddle_mapa 1 dice que el staff ve la posición, y sale otra vez a quien ya había visto el de antes", function()
+  local a, en = conStaff()
+  local d = entrar(a, en, 5, { license = LIC_A })
+  igual(#d.tarjetas, 1, "la primera vez")
+  verdad(not Arnes.json.encode(d.tarjetas[1]):find("mapa", 1, true), "sin mapa no lo nombra")
+  Arnes.irse(a, 5)
+  a.convars.huddle_mapa = "1"
+  local d2 = entrar(a, en, 6, { license = LIC_A })
+  igual(#d2.tarjetas, 1, "vuelve a salir")
+  verdad(Arnes.json.encode(d2.tarjetas[1]):find("tiempo conectado, y tu posición en el mapa; eso no se guarda", 1, true), "lo dice")
+end)
+
 prueba("aviso al entrar: si no pulsa Entendido, a los 20 s sigue solo y no se da por visto", function()
   local a, en = conStaff()
   local d = Arnes.conectar(a, 5, { license = LIC_A })
@@ -1667,7 +1679,7 @@ prueba("sanciones: por HTTPS la lista llega con la clave y la sal, y solo se pid
   Huddle.estado.staff.sanciones = true
   Arnes.avanzar(a, 602000)
   igual(#pedidas, 1)
-  igual(pedidas[1].version, "1.5.0")
+  igual(pedidas[1].version, "1.6.0")
   igual(pedidas[1].sanciones.z, "Europe/Madrid")
   igual(Huddle.estado.san.v, 4)
   verdad(Huddle.estado.san.ix.porId["S-AAAAAA"])
@@ -1697,6 +1709,337 @@ prueba("txAdmin: sanción, aviso, expulsión y retirada se copian con huellas y 
   igual(m[4].au, "Rafa")
   local texto = Arnes.json.encode(m)
   verdad(not texto:find(LIC_A, 1, true) and not texto:find("123456", 1, true) and not texto:find("203.0.113.7", 1, true) and not texto:find("3:uno", 1, true), "nada en claro")
+end)
+
+local function deBase64(t)
+  local abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  local r, v, b = {}, 0, 0
+  for c in t:gmatch("[%w%+/]") do
+    v, b = v << 6 | (abc:find(c, 1, true) - 1), b + 6
+    if b >= 8 then
+      b = b - 8
+      r[#r + 1] = string.char(v >> b & 255)
+    end
+  end
+  return table.concat(r)
+end
+
+local function deTrama(t)
+  local d = deBase64(t)
+  local version, parcial, n, cada = string.unpack("<BBI2I2I2", d)
+  local r = { version = version, parcial = parcial == 1, cada = cada * 100, n = n, bytes = #d, j = {} }
+  for i = 0, n - 1 do
+    local f, x, y, z, rumbo, vel, estado, inst = string.unpack("<I2i2i2i2BBBB", d, 9 + i * 12)
+    r.j[f] = { x = x, y = y, z = z, rumbo = rumbo * 2, vel = vel * 2, tipo = estado & 7, staff = estado & 8 > 0, sin = estado & 16 > 0, inst = inst }
+  end
+  return r
+end
+
+local function conMapa(jugadores, convars)
+  local base = { huddle_mapa = "1", onesync = "on" }
+  for k, v in pairs(convars or {}) do base[k] = v or nil end
+  if convars and convars.huddle_mapa == false then base.huddle_mapa = nil end
+  local a, en = montarEnlace(nil, base)
+  en.tramas = {}
+  AddEventHandler("huddle:enlace:binario", function(t) en.tramas[#en.tramas + 1] = deTrama(t) end)
+  Arnes.avanzar(a, 1500)
+  abrirEnlace(a, en)
+  Arnes.avanzar(a, 1200)
+  contestar(a, en, 1)
+  for i, pos in ipairs(jugadores or {}) do
+    a.jugadores[i] = { ids = { license = "license:" .. string.format("%040x", i) }, vivo = true, nombre = "Jugador" .. i, pos = pos }
+    a.dentro[i] = true
+    Huddle.estado.jugadores[i] = { licencia = "license:" .. string.format("%040x", i), staff = pos.staff == true }
+  end
+  return a, en
+end
+
+local function deTipo(en, t)
+  local r = {}
+  for _, m in ipairs(en.enviados) do if m.t == t then r[#r + 1] = m end end
+  return r
+end
+
+local MAPA_SI = { t = "permisos", panel = true, ordenes = true, sanciones = false, mapa = true, nombre = "Bahía Cobalto" }
+
+prueba("mapa: apagado de serie; dice si falta la convar o OneSync y no lee a nadie", function()
+  local a, en = conMapa({ { x = 1, y = 1 } }, { huddle_mapa = false })
+  recibir(a, MAPA_SI)
+  Arnes.avanzar(a, 100)
+  igual(#deTipo(en, "mapae"), 1)
+  igual(deTipo(en, "mapae")[1].c, false)
+  recibir(a, { t = "mapa", n = 0, cada = 2000, sc = 1000 })
+  Arnes.avanzar(a, 20000)
+  igual(#en.tramas, 0)
+  igual(a.lecturas or 0, 0, "ni una lectura")
+  a.convars.huddle_mapa = "1"
+  Arnes.avanzar(a, 1200)
+  igual(deTipo(en, "mapae")[2].c, true, "la convar se nota sin reiniciar")
+end)
+
+prueba("mapa: sin permiso de Huddle no se lee ni se manda nada aunque la convar esté puesta", function()
+  local a, en = conMapa({ { x = 1, y = 1 } })
+  recibir(a, { t = "permisos", panel = true, ordenes = true, sanciones = false, nombre = "Bahía Cobalto" })
+  recibir(a, { t = "mapa", n = 0, cada = 2000, sc = 1000 })
+  Arnes.avanzar(a, 20000)
+  igual(#en.tramas, 0)
+  igual(a.lecturas or 0, 0)
+end)
+
+prueba("mapa: las posiciones solo salen mientras alguien mira, con 12 bytes por persona", function()
+  local a, en = conMapa({
+    { x = 1100.4, y = -2900.6, z = 30, rumbo = 90.0, vel = 20.0, veh = "automobile" },
+    { x = -500, y = 200, z = 12, staff = true, rumbo = 0.0 },
+    { x = 10, y = 20, z = 5, inst = 7, veh = "heli" },
+    { x = 10, y = 20, z = 5, inst = 9000, veh = "boat" }
+  })
+  a.jugadores[4].pos.veh = "bike"
+  a.jugadores[5] = { ids = {}, vivo = true, nombre = "Nuevo" }
+  Huddle.estado.jugadores[5] = { licencia = "license:" .. string.rep("9", 40) }
+  recibir(a, MAPA_SI)
+  Arnes.avanzar(a, 12000)
+  igual(#en.tramas, 0, "nadie mira")
+  recibir(a, { t = "mapa", n = 0, cada = 2000, sc = 1000 })
+  Arnes.avanzar(a, 1200)
+  igual(#en.tramas, 1, "la primera, al momento")
+  local t = en.tramas[1]
+  igual(t.bytes, 8 + 12 * 5)
+  igual(t.cada, 2000)
+  igual(t.j[1].x, 1100)
+  igual(t.j[1].y, -2901)
+  igual(t.j[1].rumbo, 270, "90 grados del juego es el oeste")
+  igual(t.j[1].vel, 72)
+  igual(t.j[1].tipo, 1)
+  verdad(t.j[2].staff and t.j[2].tipo == 0, "staff a pie")
+  igual(t.j[3].inst, 7)
+  igual(t.j[3].tipo, 3)
+  igual(t.j[4].inst, 255)
+  igual(t.j[4].tipo, 2)
+  verdad(t.j[5].sin, "sin posición todavía")
+  Arnes.avanzar(a, 6000)
+  verdad(#en.tramas >= 3 and #en.tramas <= 4, "cada 2 s: " .. #en.tramas)
+  recibir(a, { t = "mapa", n = 0, cada = 0, sc = 0 })
+  local antes = #en.tramas
+  Arnes.avanzar(a, 10000)
+  igual(#en.tramas, antes, "al cerrar, se corta")
+end)
+
+prueba("mapa: con más gente va más despacio y reparte la lectura en ticks", function()
+  igual(Huddle.mapa.cadencia(2000, 500), 2000)
+  igual(Huddle.mapa.cadencia(2000, 1000), 3000)
+  igual(Huddle.mapa.cadencia(2000, 2000), 5000)
+  igual(Huddle.mapa.cadencia(15000, 2000), 15000)
+  local gente = {}
+  for i = 1, 2000 do gente[i] = { x = i, y = -i } end
+  local a, en = conMapa(gente)
+  recibir(a, MAPA_SI)
+  Arnes.avanzar(a, 5000)
+  recibir(a, { t = "mapa", n = 0, cada = 2000, sc = 1000 })
+  local mayor, previa = 0, a.lecturas or 0
+  for _ = 1, 40 do
+    Arnes.paso(a, 50)
+    mayor = math.max(mayor, a.lecturas - previa)
+    previa = a.lecturas
+  end
+  igual(mayor, 250, "como mucho 250 por tick")
+  igual(#en.tramas, 1)
+  igual(en.tramas[1].n, 2000)
+  igual(en.tramas[1].bytes, 24008)
+  igual(en.tramas[1].cada, 5000)
+end)
+
+prueba("mapa: si el tick va mal deja de leer 30 s y lo dice", function()
+  local gente = {}
+  for i = 1, 1000 do gente[i] = { x = i, y = -i } end
+  local a, en = conMapa(gente)
+  recibir(a, MAPA_SI)
+  recibir(a, { t = "mapa", n = 0, cada = 2000, sc = 1000 })
+  Arnes.avanzar(a, 2000)
+  local antes = #en.tramas
+  verdad(antes >= 1)
+  for _ = 1, 40 do
+    if #deTipo(en, "mapap") == 0 then Arnes.paso(a, 120) end
+  end
+  igual(#deTipo(en, "mapap"), 1)
+  igual(deTipo(en, "mapap")[1].s, 30)
+  antes = #en.tramas
+  local lecturas = a.lecturas
+  Arnes.avanzar(a, 28000)
+  igual(#en.tramas, antes, "en pausa")
+  igual(a.lecturas, lecturas)
+  Arnes.avanzar(a, 6000)
+  verdad(#en.tramas > antes, "y vuelve solo")
+end)
+
+prueba("mapa: seguir responde con nombre y ficha, manda 1 por segundo y se corta al irse", function()
+  local a, en = conMapa({ { x = 1, y = 1 }, { x = 2, y = 2 } })
+  local hl = Huddle.sha256(Huddle.estado.jugadores[2].licencia):sub(1, 8)
+  Huddle.estado.staff.refs[2] = { r = "J-7Q4MAB", m = 0 }
+  recibir(a, MAPA_SI)
+  recibir(a, { t = "mapa", n = 3, cada = 2000, sc = 1000, sigue = { { 2, hl } } })
+  local s = deTipo(en, "seguidos")
+  igual(#s, 1)
+  igual(s[1].n, 3)
+  igual(s[1].j[1][1], 2)
+  igual(s[1].j[1][3], "Jugador2")
+  igual(s[1].j[1][4], "J-7Q4MAB")
+  Arnes.avanzar(a, 5000)
+  local parciales = 0
+  for _, t in ipairs(en.tramas) do if t.parcial then
+    parciales = parciales + 1
+    igual(t.n, 1)
+    verdad(t.j[2], "solo la persona seguida")
+  end end
+  verdad(parciales >= 4, "cada segundo: " .. parciales)
+  recibir(a, { t = "mapa", n = 4, cada = 2000, sc = 1000, sigue = { { 2, "00000000" } } })
+  igual(deTipo(en, "seguidos")[2].j, nil, "otra persona con el mismo número no vale")
+  recibir(a, { t = "mapa", n = 5, cada = 2000, sc = 1000, sigue = { { 2, hl } } })
+  Arnes.irse(a, 2)
+  local todos = deTipo(en, "seguidos")
+  igual(todos[#todos].j, nil, "al irse avisa")
+end)
+
+local function hora(a, en, gente, vueltas)
+  recibir(a, MAPA_SI)
+  a.epoca = 1765900800 - a.reloj // 1000
+  Arnes.avanzar(a, 6000)
+  for v = 1, vueltas or 1 do
+    for i in ipairs(gente) do a.jugadores[i].pos = gente[i][v] or gente[i][1] end
+    Arnes.avanzar(a, 6000)
+  end
+  a.epoca = a.epoca + 3600
+  Arnes.avanzar(a, 1500)
+  local celdas = {}
+  for _, m in ipairs(deTipo(en, "paso")) do
+    local d = deBase64(m.c)
+    for i = 1, #d, 4 do
+      local x, y = string.unpack("<i2i2", d, i)
+      celdas[#celdas + 1] = x .. ":" .. y
+    end
+  end
+  return celdas
+end
+
+local function repartir(n, fn)
+  local g = {}
+  for i = 1, n do g[i] = fn(i) end
+  return g
+end
+
+prueba("capa de paso: solo celdas con 3 personas distintas en la hora, nunca con menos ni con poca gente", function()
+  local quietos = repartir(12, function(i) return { i <= 3 and { x = 110, y = 60 } or i <= 5 and { x = 510, y = 60 } or { x = 2000 + i * 100, y = 60 } } end)
+  local a, en = conMapa(repartir(12, function(i) return { x = -5000 - i * 100, y = 3000 } end))
+  local c = hora(a, en, quietos)
+  igual(#c, 1)
+  igual(c[1], "4:2")
+  local b, eb = conMapa(repartir(9, function(i) return { x = -5000 - i * 100, y = 3000 } end))
+  igual(#hora(b, eb, repartir(9, function() return { { x = 110, y = 60 } } end)), 0, "con 9 personas en la hora no sale nada")
+end)
+
+prueba("capa de paso: la misma persona muchas veces, el que vuelve a entrar, otra instancia, el aire y el fondo no cuentan", function()
+  local a, en = conMapa(repartir(12, function(i) return { x = -5000 - i * 100, y = 3000 } end))
+  local gente = repartir(12, function(i)
+    if i <= 2 then return { { x = 110, y = 60 }, { x = 111, y = 61 }, { x = 112, y = 62 } } end
+    if i <= 5 then return { { x = 1000, y = 60, inst = 4 } } end
+    if i <= 8 then return { { x = 1500, y = 60, veh = "heli" } } end
+    return { { x = 2000, y = 60, z = -99 } }
+  end)
+  Huddle.estado.jugadores[40] = { licencia = Huddle.estado.jugadores[1].licencia }
+  a.jugadores[40] = { ids = {}, vivo = true, nombre = "Otra vez", pos = { x = 113, y = 63 } }
+  igual(#hora(a, en, gente, 3), 0)
+end)
+
+prueba("capa de paso: el mensaje solo lleva celdas, y al apagar el mapa se olvida la hora", function()
+  local a, en = conMapa(repartir(12, function(i) return { x = -5000 - i * 100, y = 3000 } end))
+  local c = hora(a, en, repartir(12, function() return { { x = -30, y = -30 } } end))
+  igual(c[1], "-2:-2")
+  local claves = {}
+  for k in pairs(deTipo(en, "paso")[1]) do claves[#claves + 1] = k end
+  table.sort(claves)
+  igual(table.concat(claves, ","), "c,t", "ni quién ni cuándo")
+  Arnes.avanzar(a, 6000)
+  verdad(Huddle.mapa.actual.paso.cuantas > 0)
+  recibir(a, { t = "permisos", panel = true, ordenes = true, sanciones = false, mapa = false, nombre = "Bahía Cobalto" })
+  igual(Huddle.mapa.actual.paso.cuantas, 0)
+  for k, v in pairs(a.kvp) do verdad(not tostring(k):find("mapa", 1, true) and not tostring(v):find("mapa", 1, true), "nada en disco") end
+end)
+
+local function avisosDe(a, f)
+  local r = {}
+  for _, e in ipairs(a.cliente) do if e.nombre == "huddle:aviso" and e.f == f then r[#r + 1] = e.args end end
+  return r
+end
+
+prueba("capa de paso: si se cae el enlace, lo apuntado se conserva dentro de la hora y se olvida al acabarla (P7)", function()
+  local a, en = conMapa(repartir(12, function() return { x = 110, y = 60 } end))
+  recibir(a, MAPA_SI)
+  a.epoca = 1765900800 - a.reloj // 1000
+  Arnes.avanzar(a, 6000)
+  verdad(Huddle.mapa.actual.paso.cuantas > 0, "apunta")
+  TriggerEvent("huddle:enlace:estado", "cerrado")
+  a.epoca = a.epoca + 600
+  Arnes.avanzar(a, 1500)
+  verdad(Huddle.mapa.actual.paso.cuantas > 0, "dentro de la hora sigue")
+  a.epoca = a.epoca + 3600
+  Arnes.avanzar(a, 1500)
+  igual(Huddle.mapa.actual.paso.cuantas, 0, "personas")
+  igual(next(Huddle.mapa.actual.paso.celdas), nil, "celdas")
+  igual(#deTipo(en, "paso"), 0, "y no se manda")
+end)
+
+prueba("aviso del mapa: a quien ya estaba dentro le sale una vez, y con Entendido no vuelve a salir al entrar (P8)", function()
+  local a, en = conStaff()
+  a.convars.onesync = "on"
+  entrar(a, en, 5, { license = LIC_A })
+  recibir(a, MAPA_SI)
+  Arnes.avanzar(a, 3000)
+  igual(#avisosDe(a, 5), 0, "sin la convar no se ve a nadie y no se avisa")
+  a.convars.huddle_mapa = "1"
+  Arnes.avanzar(a, 5000)
+  local v = avisosDe(a, 5)
+  igual(#v, 1, "una vez")
+  verdad(v[1][3]:find("tu posición en el mapa", 1, true), "lo dice")
+  verdad(#v[1][3] <= 99, "cabe en una línea del juego: " .. #v[1][3])
+  recibir(a, { t = "permisos", panel = true, ordenes = true, mapa = false, nombre = "Bahía Cobalto" })
+  recibir(a, MAPA_SI)
+  Arnes.avanzar(a, 3000)
+  igual(#avisosDe(a, 5), 1, "apagar y encender no lo repite")
+  Arnes.disparar(a, "huddle:aviso:entendido", 5, v[1][1])
+  Arnes.irse(a, 5)
+  local d = entrar(a, en, 6, { license = LIC_A })
+  igual(#d.tarjetas, 0, "ya lo ha visto")
+  Arnes.avanzar(a, 3000)
+  igual(#avisosDe(a, 6), 0, "ni dentro ni al entrar")
+end)
+
+prueba("aviso del mapa: quien no pulsa Entendido lo ve al volver, y quien entra con el mapa encendido no lo ve dos veces (P8)", function()
+  local a, en = conStaff()
+  a.convars.onesync = "on"
+  entrar(a, en, 5, { license = LIC_A })
+  a.convars.huddle_mapa = "1"
+  recibir(a, MAPA_SI)
+  Arnes.avanzar(a, 3000)
+  igual(#avisosDe(a, 5), 1)
+  Arnes.disparar(a, "huddle:aviso:entendido", 5, string.rep("0", 16))
+  Arnes.irse(a, 5)
+  local d = entrar(a, en, 6, { license = LIC_A })
+  igual(#d.tarjetas, 1, "la tarjeta al entrar")
+  Arnes.avanzar(a, 3000)
+  igual(#avisosDe(a, 6), 0, "y no otra vez dentro")
+end)
+
+prueba("aviso del mapa: con mucha gente se reparte entre vueltas", function()
+  local a = conMapa(repartir(120, function(i) return { x = i, y = 1 } end))
+  recibir(a, MAPA_SI)
+  local mayor, antes = 0, 0
+  for _ = 1, 100 do
+    Arnes.paso(a, 100)
+    local n = 0
+    for _, e in ipairs(a.cliente) do if e.nombre == "huddle:aviso" then n = n + 1 end end
+    mayor, antes = math.max(mayor, n - antes), n
+  end
+  igual(antes, 120)
+  igual(mayor, 50)
 end)
 
 io.write(string.format("\n%d pruebas, %d fallos\n", total, fallos))

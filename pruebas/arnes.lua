@@ -236,6 +236,25 @@ function Arnes.instalar(a)
     local j = a.jugadores[tonumber(f)]
     return j and 1000 + tonumber(f) or 0
   end
+  local function deEntidad(e)
+    local coche = e >= 100000
+    local j = a.jugadores[e - (coche and 100000 or 1000)]
+    if not j or not j.pos then error("Tried to access invalid entity: " .. e) end
+    return j.pos, coche
+  end
+  _G.GetEntityCoords = function(e)
+    a.lecturas = (a.lecturas or 0) + 1
+    local p = deEntidad(e)
+    return { x = p.x + 0.0, y = p.y + 0.0, z = (p.z or 30) + 0.0 }
+  end
+  _G.GetEntityHeading = function(e) return deEntidad(e).rumbo or 0.0 end
+  _G.GetEntitySpeed = function(e) return deEntidad(e).vel or 0.0 end
+  _G.GetVehiclePedIsIn = function(e) return deEntidad(e).veh and e - 1000 + 100000 or 0 end
+  _G.GetVehicleType = function(e) return deEntidad(e).veh end
+  _G.GetPlayerRoutingBucket = function(f)
+    local j = a.jugadores[tonumber(f)]
+    return j and j.pos and j.pos.inst or 0
+  end
   _G.FreezeEntityPosition = function(ped, activo) a.congelados[#a.congelados + 1] = { ped = ped, activo = activo } end
   _G.DropPlayer = function(f, motivo) a.expulsados[#a.expulsados + 1] = { f = tonumber(f), motivo = motivo } end
   _G.TriggerClientEvent = function(nombre, f, ...) a.cliente[#a.cliente + 1] = { nombre = nombre, f = f, args = table.pack(...) } end

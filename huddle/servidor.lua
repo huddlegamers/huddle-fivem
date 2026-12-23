@@ -5,7 +5,7 @@ local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
 local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
-local VERSION = "1.5.0"
+local VERSION = "1.6.0"
 local KVP_STAFF = "huddle:staff"
 local KVP_SAL = "huddle:sal"
 local KVP_AVISO = "huddle:av:"
@@ -25,6 +25,7 @@ local HUELLAS_SUELTAS_MS = 1200000
 local AVISO_VIDA_DIAS = 365
 local AVISO_REFRESCO_DIAS = 30
 local AVISO_MAXIMO_MS = 20000
+local AVISOS_MAPA_POR_VUELTA = 50
 local FICHAS_POR_MENSAJE = 32
 local LISTA_COMPLETA_MS = 60000
 local BORRAR_CADA_MS = 60000
@@ -928,7 +929,31 @@ local function encolarTodos()
 end
 
 local function textoAviso()
-  return T("aviso_texto", { servidor = estado.staff.nombre or estado.comunidad, comunidad = estado.comunidad })
+  return T("aviso_texto", { servidor = estado.staff.nombre or estado.comunidad, comunidad = estado.comunidad, mapa = GetConvarInt("huddle_mapa", 0) == 1 and T("aviso_mapa") or "" })
+end
+
+local function claveAviso(licencia)
+  return KVP_AVISO .. Huddle.sha256(licencia):sub(1, 16)
+end
+
+local function avisarMapaDentro()
+  if not Huddle.mapa.activo or not Huddle.mapa.activo() then return end
+  local version = nil
+  local quedan = AVISOS_MAPA_POR_VUELTA
+  for f, j in pairs(estado.jugadores) do
+    if not j.sabeMapa then
+      if quedan == 0 then return end
+      quedan = quedan - 1
+      j.sabeMapa = true
+      version = version or Huddle.sha256(textoAviso()):sub(1, 8)
+      local clave = claveAviso(j.licencia)
+      if leerAviso(clave) ~= version then
+        j.avisoMapa = { id = Huddle.sha256(clave .. version):sub(1, 16), clave = clave, version = version }
+        TriggerClientEvent("huddle:aviso", f, j.avisoMapa.id, T("aviso_titulo"), T("aviso_mapa_dentro"), T("staff_entendido"))
+        aChat(f, textoAviso())
+      end
+    end
+  end
 end
 
 local function rondaStaff()
@@ -1189,7 +1214,7 @@ local function recibirEnlace(texto)
     if refresco and refresco >= 10000 and refresco <= 3600000 then estado.enlace.refresco = refresco end
   elseif m.t == "orden" then
     atenderOrden(m.o)
-  else
+  elseif not Huddle.mapa.recibir(m) then
     recibirStaff(m)
   end
 end
@@ -1448,8 +1473,10 @@ local function alConectar(_, _, deferrals)
     Wait(COLA_REPASO_MS)
   end
   cola:salir(f)
+  local sabeMapa = false
   if estado.staff.panel or estado.staff.sanciones then
-    local clave = KVP_AVISO .. Huddle.sha256(licencia):sub(1, 16)
+    sabeMapa = GetConvarInt("huddle_mapa", 0) == 1
+    local clave = claveAviso(licencia)
     local texto = textoAviso()
     local version = Huddle.sha256(texto):sub(1, 8)
     local visto, dia = leerAviso(clave)
@@ -1468,7 +1495,7 @@ local function alConectar(_, _, deferrals)
   que, sancion = sancionSegura(f, type(d.usuario) == "string" and d.usuario or nil)
   if que == "bloquea" then return rechazar(sancion) end
   estado.enCamino[f] = GetGameTimer()
-  estado.temporales[f] = { usuario = type(d.usuario) == "string" and d.usuario or nil, licencia = licencia, staff = d.staff == true }
+  estado.temporales[f] = { usuario = type(d.usuario) == "string" and d.usuario or nil, licencia = licencia, staff = d.staff == true, sabeMapa = sabeMapa }
   fijarGrupos(licencia, type(d.grupos) == "table" and d.grupos or {}, nil)
   Wait(0)
   deferrals.done()
@@ -1687,6 +1714,12 @@ RegisterCommand("privacy", function(fuente, args) alPrivacidad(fuente, args) end
 RegisterNetEvent("huddle:aviso:entendido", function(id)
   local f = math.tointeger(tonumber(source))
   if not f or not estado.jugadores[f] or type(id) ~= "string" or #id ~= 16 or not id:match("^%x+$") then return end
+  local visto = estado.jugadores[f].avisoMapa
+  if visto and visto.id == id then
+    estado.jugadores[f].avisoMapa = nil
+    SetResourceKvp(visto.clave, visto.version .. ":" .. hoy())
+    return
+  end
   print(("[huddle] #%d: %s (%s)"):format(f, T("aviso_entendido"), id))
 end)
 
@@ -1701,6 +1734,7 @@ CreateThread(function()
   while true do
     ronda()
     rondaStaff()
+    avisarMapaDentro()
     revisarConectados()
     limpiarHuellas()
     mandarCola()

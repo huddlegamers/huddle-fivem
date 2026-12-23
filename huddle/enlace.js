@@ -8,6 +8,8 @@ const ENLACE = Object.freeze({
   estableMs: 60000,
   mensajeMaximo: 131072,
   billeteMaximo: 160,
+  binarioMaximo: 32784,
+  colaMaxima: 65536,
   pong: "pong"
 });
 
@@ -164,6 +166,17 @@ function crearEnlace(e) {
         return false;
       }
     },
+    enviarBinario(base64) {
+      if (!socket || !abierto || typeof base64 !== "string" || base64.length > ENLACE.binarioMaximo || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return false;
+      if (socket.bufferedAmount > ENLACE.colaMaxima) return true;
+      try {
+        socket.send(Buffer.from(base64, "base64"));
+        return true;
+      } catch (fallo) {
+        caer("enviar");
+        return false;
+      }
+    },
     reabrir() {
       if (socket) caer("reabrir");
     },
@@ -227,6 +240,9 @@ function arrancar() {
   });
   on("huddle:enlace:enviar", (texto) => {
     if (propio() && !enlace.enviar(texto)) emit("huddle:enlace:estado", "cerrado", "enviar");
+  });
+  on("huddle:enlace:binario", (base64) => {
+    if (propio()) enlace.enviarBinario(base64);
   });
   on("huddle:enlace:caido", () => {
     if (propio()) enlace.reabrir();
