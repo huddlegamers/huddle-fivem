@@ -6,7 +6,7 @@ node_version "22"
 name "huddle"
 author "Huddle Gamers"
 description "Huddle Gamers: server ownership check, account linking, allowlist by role, ACE groups by role, priority queue, txAdmin restart countdown, server notices in the community chat and a live link to Huddle, live player list, staff actions and signed bans that keep working when Huddle is down, and an optional live map for the staff"
-version "1.7.0"
+version "1.8.0"
 license "MIT"
 repository "https://huddlegamers.com"
 

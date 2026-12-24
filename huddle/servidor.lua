@@ -5,7 +5,7 @@ local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
 local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
-local VERSION = "1.7.0"
+local VERSION = "1.8.0"
 local KVP_STAFF = "huddle:staff"
 local KVP_SAL = "huddle:sal"
 local KVP_AVISO = "huddle:av:"
@@ -90,6 +90,8 @@ local estado = {
   aplicados = {},
   enCamino = {},
   desvincular = {},
+  puntos = {},
+  calibra = nil,
   ajustes = { exigir = false, plazas = 0, graciaMin = 5, lista = false, registros = true },
   avisos = {},
   movimientos = {},
@@ -1106,6 +1108,13 @@ local function recibirStaff(m)
     for _, r in pairs(s.refs) do
       if r.r == m.r then r.m = math.tointeger(m.m) or r.m end
     end
+  elseif m.t == "calibra" then
+    local s = math.tointeger(m.s) or 0
+    estado.calibra = s > 0 and GetGameTimer() + math.min(s, 3600) * 1000 or nil
+  elseif m.t == "punto" then
+    local f, n = math.tointeger(m.f), math.tointeger(m.n)
+    if not f or not n or not estado.jugadores[f] then return end
+    aChat(f, m.ok == true and T("punto_hecho", { n = n }) or T("punto_no"))
   elseif m.t == "codigo" then
     local f = math.tointeger(m.f)
     if not f or not estado.jugadores[f] then return end
@@ -1656,6 +1665,7 @@ AddEventHandler("playerDropped", function()
   estado.staff.porEnviar[f] = nil
   estado.staff.borrar[f] = nil
   estado.desvincular[f] = nil
+  estado.puntos[f] = nil
   estado.congelados[f] = nil
   estado.huellas[f] = nil
   anotarMovimiento("s", j and j.usuario)
@@ -1796,6 +1806,39 @@ end
 
 RegisterCommand("privacidad", function(fuente, args) alPrivacidad(fuente, args) end, false)
 RegisterCommand("privacy", function(fuente, args) alPrivacidad(fuente, args) end, false)
+
+local PUNTO_CADA_MS = 3000
+
+local function alPunto(f, args)
+  f = math.tointeger(tonumber(f))
+  if not f or f < 1 then return end
+  local ahora = GetGameTimer()
+  if not estado.calibra or ahora >= estado.calibra or not estado.enlace.listo then
+    aChat(f, T("punto_no"))
+    return
+  end
+  local n = type(args) == "table" and type(args[1]) == "string" and args[1]:match("^[123]$")
+  if not n then
+    aChat(f, T("punto_ayuda"))
+    return
+  end
+  if estado.puntos[f] and ahora - estado.puntos[f] < PUNTO_CADA_MS then
+    aChat(f, T("punto_espera"))
+    return
+  end
+  local licencia = GetPlayerIdentifierByType(f, "license")
+  local ped = conOneSync() and GetPlayerPed(tostring(f)) or 0
+  local lugar = ped ~= 0 and GetEntityCoords(ped) or nil
+  if not esLicencia(licencia) or not lugar then
+    aChat(f, T("punto_sin"))
+    return
+  end
+  estado.puntos[f] = ahora
+  local function redondo(v) return math.floor(v * 10 + 0.5) / 10 end
+  enviarCrudo({ t = "punto", f = f, n = math.tointeger(tonumber(n)), h = Huddle.sha256(licencia), x = redondo(lugar.x), y = redondo(lugar.y) })
+end
+
+RegisterCommand("huddle_punto", function(fuente, args) alPunto(fuente, args) end, false)
 
 local function alHuddle(f, args)
   f = math.tointeger(tonumber(f))

@@ -118,6 +118,16 @@ With the map on, the resource draws your server's roads from the **game's traffi
 
 **To update from 1.5.0 or 1.6.0**, replace the `huddle` folder and restart the server; there are no new settings. With 1.6.0 the map keeps working with the grid; the footfall layer that version sent is no longer used and Huddle discards it. With an earlier version, Huddle says the map needs 1.6.0 and everything else stays the same.
 
+### Your own map (from 1.8.0)
+
+In Huddle you can use an image or tiles **you already have on your website** as the map base. Huddle doesn't download or store them: your staff's browser asks your website for them. Only the community owner can set it up, with two-step verification.
+
+- **Calibrating from the game.** With the calibration window open in Huddle, go to a spot that's easy to recognise and type `/huddle_punto 1` in the chat (then `2` and, if you like, `3`). Your X, Y position goes into the table in Huddle; then mark that same spot on your image.
+- **Who can use it.** Only the owner, with their game account linked and while calibrating. For anyone else, the command answers that it isn't for them and nothing leaves the server.
+- **What it sends.** The point number, X, Y, your number on the server and a fingerprint of your license to check it's you. Nothing else, and only when you type it.
+
+**To update from 1.6.0 or 1.7.0**, replace the `huddle` folder and restart the server; there are no new settings. Your map works with those versions too: you just have to type the coordinates by hand.
+
 ## Settings in `server.cfg`
 
 | Convar | Default | What it does |

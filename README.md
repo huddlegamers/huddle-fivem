@@ -118,6 +118,16 @@ Con el mapa encendido, el recurso dibuja las calles de tu servidor a partir del 
 
 **Para actualizar desde la 1.5.0 o la 1.6.0**, cambia la carpeta `huddle` y reinicia el servidor; no hay ajustes nuevos. Con la 1.6.0 el mapa sigue funcionando con la rejilla; la capa de paso que mandaba esa versión ya no se usa y Huddle la descarta. Con una versión anterior, Huddle dice que el mapa necesita la 1.6.0 y todo lo demás sigue igual.
 
+### Tu propio mapa (desde la 1.8.0)
+
+En Huddle puedes poner como base del mapa una imagen o unos mosaicos **que ya tengas en tu web**. Huddle no los descarga ni los guarda: los pide el navegador de tu staff a tu web. Solo lo configura el dueño de la comunidad, con la verificación en dos pasos.
+
+- **Calibrar desde el juego.** Con la ventana de calibración abierta en Huddle, ve a un sitio fácil de reconocer y escribe `/huddle_punto 1` en el chat (después `2` y, si quieres, `3`). Tu posición X, Y pasa a la tabla de Huddle; después marca ese mismo sitio en tu imagen.
+- **Quién puede.** Solo el dueño, con su cuenta del juego vinculada y mientras calibra. A cualquier otra persona el comando le contesta que no le sirve y no sale nada del servidor.
+- **Qué manda.** El número del punto, X, Y, tu número en el servidor y una huella de tu licencia para comprobar que eres tú. Nada más, y solo cuando lo escribes.
+
+**Para actualizar desde la 1.6.0 o la 1.7.0**, cambia la carpeta `huddle` y reinicia el servidor; no hay ajustes nuevos. Con esas versiones tu mapa también funciona: solo tienes que escribir a mano las coordenadas.
+
 ## Ajustes en `server.cfg`
 
 | Convar | Por defecto | Qué hace |
