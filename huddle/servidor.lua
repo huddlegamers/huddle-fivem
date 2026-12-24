@@ -5,7 +5,7 @@ local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
 local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
-local VERSION = "1.6.0"
+local VERSION = "1.7.0"
 local KVP_STAFF = "huddle:staff"
 local KVP_SAL = "huddle:sal"
 local KVP_AVISO = "huddle:av:"
@@ -38,6 +38,7 @@ local LISTA_MS = 600000
 local CODIGO_REPASO_MS = 5000
 local CODIGO_MAXIMO_MS = 600000
 local CODIGO_FALLOS_MAXIMOS = 2
+local DESVINCULAR_CADA_MS = 10000
 local COLA_REPASO_MS = 2000
 local ENTRADAS_POR_LOTE = 32
 local AVISOS_POR_LOTE = 8
@@ -88,6 +89,7 @@ local estado = {
   temporales = {},
   aplicados = {},
   enCamino = {},
+  desvincular = {},
   ajustes = { exigir = false, plazas = 0, graciaMin = 5, lista = false, registros = true },
   avisos = {},
   movimientos = {},
@@ -168,7 +170,7 @@ end
 
 local function guardarEstado()
   local jugadores = {}
-  for f, j in pairs(estado.jugadores) do jugadores[#jugadores + 1] = { f = f, u = j.usuario, l = j.licencia, s = j.staff == true } end
+  for f, j in pairs(estado.jugadores) do jugadores[#jugadores + 1] = { f = f, u = j.usuario, l = j.licencia, s = j.staff == true, d = j.debil, p = j.avisoPermisos } end
   local aplicados = {}
   for licencia, grupos in pairs(estado.aplicados) do
     local lista = {}
@@ -195,7 +197,7 @@ local function recuperarEstado()
     for _, j in ipairs(type(d.j) == "table" and d.j or {}) do
       local f = type(j) == "table" and math.tointeger(tonumber(j.f or ""))
       if f and esLicencia(j.l) and GetPlayerIdentifierByType(f, "license") == j.l then
-        estado.jugadores[f] = { usuario = type(j.u) == "string" and j.u or nil, licencia = j.l, staff = j.s == true, marcoPendiente = true }
+        estado.jugadores[f] = { usuario = type(j.u) == "string" and j.u or nil, licencia = j.l, staff = j.s == true, marcoPendiente = true, debil = j.d == true or nil, avisoPermisos = j.p == true or nil }
       end
     end
   end
@@ -266,6 +268,25 @@ local function fallarPendientes(ids, motivo)
   end
 end
 
+local function aChat(f, texto)
+  TriggerClientEvent("chat:addMessage", f, { args = { "Huddle", texto } })
+end
+
+local function gruposAlDia(f, j, g)
+  local grupos = type(g.g) == "table" and g.g or {}
+  if g.c == true or (j.debil and (g.s == true or #grupos > 0)) then
+    j.staff = false
+    fijarGrupos(j.licencia, {}, f)
+    if j.avisoPermisos then return end
+    j.avisoPermisos = true
+    guardarEstado()
+    aChat(f, T("permisos_dentro"))
+    return
+  end
+  j.staff = g.s == true
+  fijarGrupos(j.licencia, grupos, f)
+end
+
 local function aplicarRespuesta(r, ids)
   if type(r) ~= "table" then return end
   if r.verificacion == "pendiente" or r.verificacion == "sin_verificar" then
@@ -305,10 +326,7 @@ local function aplicarRespuesta(r, ids)
   if type(r.grupos) == "table" then
     for f, j in pairs(estado.jugadores) do
       local g = j.usuario and r.grupos[j.usuario]
-      if type(g) == "table" then
-        j.staff = g.s == true
-        fijarGrupos(j.licencia, type(g.g) == "table" and g.g or {}, f)
-      end
+      if type(g) == "table" then gruposAlDia(f, j, g) end
     end
   end
   if type(r.lista) == "table" then guardarLista(r.lista) end
@@ -444,10 +462,6 @@ local function enviarCrudo(tabla)
   if not estado.enlace.listo then return false end
   TriggerEvent("huddle:enlace:enviar", json.encode(tabla))
   return true
-end
-
-local function aChat(f, texto)
-  TriggerClientEvent("chat:addMessage", f, { args = { "Huddle", texto } })
 end
 
 local function tokensDe(f)
@@ -1306,7 +1320,7 @@ local function ronda()
   local ids = {}
   for f, p in pairs(estado.pendientes) do
     if not p.enviada and not p.respuesta and #entradas < ENTRADAS_POR_LOTE then
-      entradas[#entradas + 1] = { f = f, licencia = p.licencia, fivem = p.fivem, codigo = p.codigo }
+      entradas[#entradas + 1] = { f = f, licencia = p.licencia, fivem = p.fivem, codigo = p.codigo, numero = true, confirma = p.confirma, rechaza = p.rechaza, desvincula = p.desvincula }
       ids[f] = true
       p.enviada = true
     end
@@ -1359,9 +1373,10 @@ local function ronda()
   end
 end
 
-local function consultar(f, licencia, fivem, codigo)
-  estado.pendientes[f] = { licencia = licencia, fivem = fivem, codigo = codigo, desde = GetGameTimer() }
-  local p = estado.pendientes[f]
+local function consultar(f, licencia, fivem, codigo, extra)
+  local p = { licencia = licencia, fivem = fivem, codigo = codigo, desde = GetGameTimer() }
+  for k, v in pairs(extra or {}) do p[k] = v end
+  estado.pendientes[f] = p
   while not p.respuesta and GetGameTimer() - p.desde < ESPERA_RESPUESTA_MS * 2 do Wait(100) end
   estado.pendientes[f] = nil
   return p.respuesta or { t = "sin_huddle" }
@@ -1390,6 +1405,59 @@ end
 local function textoFuera(motivo)
   local llave = ({ no_miembro = "fuera_no_miembro", sin_rol = "fuera_sin_rol", espera = "fuera_espera" })[motivo] or "fuera_sin_huddle"
   return T(llave, { comunidad = estado.comunidad })
+end
+
+local function retirarCuenta(f, licencia, propuesta)
+  CreateThread(function() consultar(f, licencia, nil, nil, { rechaza = propuesta }) end)
+end
+
+local function confirmaCuenta(f, licencia, fivem, deferrals, d, limite)
+  local mostrada, aviso, eleccion = nil, nil, nil
+  local intentada = false
+  local fallos = 0
+  while d.t == "confirmar" and type(d.propuesta) == "string" and type(d.nombre) == "string" do
+    local firma = d.propuesta .. (aviso or "")
+    if mostrada ~= firma then
+      mostrada = firma
+      eleccion = nil
+      deferrals.presentCard(Huddle.tarjetas.confirmar(d.nombre, aviso, T), function(datos)
+        if mostrada == firma then eleccion = type(datos) == "table" and datos.accion or nil end
+      end)
+    end
+    local hasta = GetGameTimer() + CODIGO_REPASO_MS
+    while not eleccion and GetGameTimer() < hasta do
+      Wait(250)
+      if not presente(f) then break end
+    end
+    if not presente(f) then
+      retirarCuenta(f, licencia, d.propuesta)
+      return nil
+    end
+    if GetGameTimer() > limite then
+      retirarCuenta(f, licencia, d.propuesta)
+      return { t = "caducada" }
+    end
+    local extra = eleccion == "confirmar" and { confirma = d.propuesta } or eleccion == "rechazar" and { rechaza = d.propuesta } or nil
+    intentada = intentada or eleccion == "confirmar"
+    local elegida = eleccion
+    eleccion = nil
+    local otra = consultar(f, licencia, fivem, d.codigo, extra)
+    if elegida == "rechazar" and intentada and otra.t == "dentro" then
+      if consultar(f, licencia, nil, nil, { desvincula = true }).t ~= "desvinculado" then return { t = "sin_huddle" } end
+      otra = consultar(f, licencia, fivem, d.codigo)
+    end
+    if otra.t == "sin_huddle" then
+      fallos = fallos + 1
+      if elegida == "rechazar" or fallos >= CODIGO_FALLOS_MAXIMOS then return otra end
+      if elegida == "confirmar" then aviso = T("confirmar_fallo") end
+    else
+      fallos = 0
+      if otra.t == "codigo" and not otra.motivo and elegida ~= "rechazar" then otra.motivo = "sin_confirmar" end
+      d = otra
+    end
+  end
+  if d.t == "confirmar" then return { t = "sin_huddle" } end
+  return d
 end
 
 local function alConectar(_, _, deferrals)
@@ -1426,7 +1494,15 @@ local function alConectar(_, _, deferrals)
   end
   local limite = GetGameTimer() + CODIGO_MAXIMO_MS
   local fallos = 0
-  while d.t == "codigo" do
+  local motivo = nil
+  while d.t == "codigo" or d.t == "confirmar" do
+    if d.t == "confirmar" then
+      d = confirmaCuenta(f, licencia, fivem, deferrals, d, limite)
+      if not d then return end
+      if d.t ~= "codigo" then break end
+      motivo = d.motivo
+    end
+    d.motivo = d.motivo or motivo
     local eleccion = nil
     deferrals.presentCard(Huddle.tarjetas.codigo(d, T, estado.comunidad), function(datos)
       eleccion = type(datos) == "table" and datos.accion or nil
@@ -1451,6 +1527,15 @@ local function alConectar(_, _, deferrals)
       fallos = 0
       d = otra
     end
+    if not presente(f) then
+      if d.t == "confirmar" then retirarCuenta(f, licencia, d.propuesta) end
+      return
+    end
+  end
+  if d.t == "caducada" then
+    Wait(0)
+    deferrals.done(T("codigo_caducado"))
+    return
   end
   if d.t == "sin_huddle" then d = decidirSinHuddle(licencia) end
   if d.t ~= "dentro" then
@@ -1495,7 +1580,7 @@ local function alConectar(_, _, deferrals)
   que, sancion = sancionSegura(f, type(d.usuario) == "string" and d.usuario or nil)
   if que == "bloquea" then return rechazar(sancion) end
   estado.enCamino[f] = GetGameTimer()
-  estado.temporales[f] = { usuario = type(d.usuario) == "string" and d.usuario or nil, licencia = licencia, staff = d.staff == true, sabeMapa = sabeMapa }
+  estado.temporales[f] = { usuario = type(d.usuario) == "string" and d.usuario or nil, licencia = licencia, staff = d.staff == true, sabeMapa = sabeMapa, debil = d.debil == true or nil }
   fijarGrupos(licencia, type(d.grupos) == "table" and d.grupos or {}, nil)
   Wait(0)
   deferrals.done()
@@ -1570,6 +1655,7 @@ AddEventHandler("playerDropped", function()
   estado.staff.refs[f] = nil
   estado.staff.porEnviar[f] = nil
   estado.staff.borrar[f] = nil
+  estado.desvincular[f] = nil
   estado.congelados[f] = nil
   estado.huellas[f] = nil
   anotarMovimiento("s", j and j.usuario)
@@ -1710,6 +1796,54 @@ end
 
 RegisterCommand("privacidad", function(fuente, args) alPrivacidad(fuente, args) end, false)
 RegisterCommand("privacy", function(fuente, args) alPrivacidad(fuente, args) end, false)
+
+local function alHuddle(f, args)
+  f = math.tointeger(tonumber(f))
+  if not f or f < 1 then return end
+  local sub = type(args) == "table" and type(args[1]) == "string" and args[1]:lower() or ""
+  if sub ~= "desvincular" and sub ~= "unlink" then
+    aChat(f, T("des_ayuda"))
+    return
+  end
+  local licencia = GetPlayerIdentifierByType(f, "license")
+  if not valida or not esLicencia(licencia) then
+    aChat(f, T("des_fallo"))
+    return
+  end
+  local ahora = GetGameTimer()
+  if estado.desvincular[f] and ahora - estado.desvincular[f] < DESVINCULAR_CADA_MS then
+    aChat(f, T("des_espera"))
+    return
+  end
+  estado.desvincular[f] = ahora
+  CreateThread(function()
+    local d = consultar(f, licencia, nil, nil, { desvincula = true })
+    if GetPlayerIdentifierByType(f, "license") ~= licencia then return end
+    if d.t ~= "desvinculado" then
+      aChat(f, T("des_fallo"))
+      return
+    end
+    if d.r ~= "hecho" then
+      aChat(f, T(d.r == "otro" and "des_otro" or "des_nada"))
+      return
+    end
+    local j = estado.jugadores[f]
+    if j and j.licencia == licencia then
+      j.usuario = nil
+      j.staff = false
+      j.debil = nil
+      j.avisoPermisos = nil
+      estado.huellas[f] = nil
+      if estado.staff.panel then estado.staff.porEnviar[f] = true end
+      fijarGrupos(licencia, {}, f)
+      guardarEstado()
+    end
+    estado.ultimaLista = -LISTA_MS
+    aChat(f, T("des_hecho"))
+  end)
+end
+
+RegisterCommand("huddle", function(fuente, args) alHuddle(fuente, args) end, false)
 
 RegisterNetEvent("huddle:aviso:entendido", function(id)
   local f = math.tointeger(tonumber(source))

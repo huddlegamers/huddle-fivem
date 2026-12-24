@@ -7,8 +7,10 @@ local LENTOS_SEGUIDOS = 3
 local LENTOS_VENTANA_MS = 10000
 local FRENO_S = 30
 local SIGUE_MAXIMO = 5
+local ENTIDADES_TICK = 500
+local ENTIDADES_MUESTRA = 4000
 
-local m = { permiso = false, n = 0, cada = 0, una = false, sc = 0, sigue = {}, ultimo = -60000, ultimoSeguido = -60000, muestra = -MUESTRA_MS, hora = nil, paso = Huddle.mapa.pasoNuevo(), lectura = nil, tick = nil, lentos = {}, frenoHasta = 0, dicho = nil }
+local m = { permiso = false, n = 0, cada = 0, una = false, sc = 0, sigue = {}, ultimo = -60000, ultimoSeguido = -60000, muestra = -MUESTRA_MS, lectura = nil, tick = nil, lentos = {}, frenoHasta = 0, dicho = nil, horas = 0, trafico = Huddle.mapa.traficoNuevo(), desde = nil, recorrido = nil, turno = 0, envio = nil, plano = 0 }
 Huddle.mapa.actual = m
 
 local function enlazado()
@@ -27,13 +29,14 @@ local function encendido()
   return GetConvarInt("huddle_mapa", 0) == 1
 end
 
-local function olvidarPaso()
-  m.paso = Huddle.mapa.pasoNuevo()
-  m.hora = nil
+local function olvidarTrafico()
+  m.trafico = Huddle.mapa.traficoNuevo()
+  m.desde, m.recorrido, m.envio = nil, nil, nil
 end
 
 local function parar()
   m.cada, m.una, m.sc, m.sigue, m.lectura, m.tick = 0, false, 0, {}, nil, nil
+  m.horas, m.recorrido, m.envio = 0, nil, nil
 end
 
 local function contarEstado()
@@ -44,7 +47,7 @@ local function contarEstado()
   m.dicho = firma
   if not c then
     parar()
-    olvidarPaso()
+    olvidarTrafico()
   end
   enviar({ t = "mapae", c = c, os = os })
 end
@@ -57,12 +60,18 @@ local function leerCrudo(f)
   local v = GetVehiclePedIsIn(ped, false)
   local en = v and v ~= 0 and v or nil
   local de = en or ped
-  return { x = c.x, y = c.y, z = c.z, rumbo = GetEntityHeading(de), vel = GetEntitySpeed(de), vehiculo = en and (GetVehicleType(en) or "automobile") or nil, inst = GetPlayerRoutingBucket(s) }
+  return { x = c.x, y = c.y, z = c.z, rumbo = GetEntityHeading(de), vel = GetEntitySpeed(de), vehiculo = en and (GetVehicleType(en) or "automobile") or nil, inst = GetPlayerRoutingBucket(s), coche = en }
 end
 
 local function leer(f, j)
   local ok, crudo = pcall(leerCrudo, f)
-  return Huddle.mapa.punto(f, ok and crudo or nil, j.staff == true)
+  return Huddle.mapa.punto(f, ok and crudo or nil, j.staff == true), ok and crudo and crudo.coche or nil
+end
+
+local function vehiculoDe(f)
+  local ped = GetPlayerPed(tostring(f))
+  local v = ped and ped ~= 0 and GetVehiclePedIsIn(ped, false)
+  return v and v ~= 0 and v or nil
 end
 
 local function responderSeguidos()
@@ -89,7 +98,7 @@ function Huddle.mapa.recibir(t)
     m.permiso = t.mapa == true
     if not m.permiso then
       parar()
-      olvidarPaso()
+      olvidarTrafico()
       m.dicho = nil
     elseif not antes then
       contarEstado()
@@ -105,6 +114,12 @@ function Huddle.mapa.recibir(t)
   if m.cada == 0 and not m.una and m.lectura then m.lectura.ve = false end
   m.sc = math.tointeger(t.sc) == 1000 and 1000 or 0
   m.n = math.tointeger(t.n) or 0
+  m.horas = math.max(0, math.min(24, math.tointeger(t.tr) or 0))
+  local plano = math.tointeger(t.pl) or 0
+  if plano ~= m.plano then
+    olvidarTrafico()
+    m.plano = plano
+  end
   local habia = next(m.sigue) ~= nil
   m.sigue = {}
   local cuantos = 0
@@ -120,7 +135,7 @@ function Huddle.mapa.recibir(t)
 end
 
 local function frenar(ahora)
-  m.lectura, m.tick, m.lentos = nil, nil, {}
+  m.lectura, m.recorrido, m.tick, m.lentos = nil, nil, nil, {}
   m.frenoHasta = ahora + FRENO_S * 1000
   if m.cada > 0 then enviar({ t = "mapap", s = FRENO_S }) end
 end
@@ -133,20 +148,50 @@ local function vaMal(ahora)
   return #m.lentos >= LENTOS_SEGUIDOS
 end
 
-local function cerrarHora(ahora)
+local function cerrarTrafico()
   local hora = os.time() // 3600
-  if m.hora == hora then return end
-  if m.hora then
-    for _, c in ipairs(Huddle.mapa.cerrarPaso(m.paso)) do enviar({ t = "paso", c = c }) end
+  m.desde = m.desde or hora
+  if m.horas == 0 or m.envio or hora == m.desde or (hora - m.desde < m.horas and hora % m.horas ~= 0) then return end
+  if #m.trafico.claves > 0 then m.envio = { de = m.trafico, i = 1, trozos = {} } end
+  m.trafico = Huddle.mapa.traficoNuevo()
+  m.recorrido = nil
+  m.desde = hora
+end
+
+local function enviarTrafico()
+  local e = m.envio
+  if e.i <= #e.de.claves then
+    e.trozos[#e.trozos + 1], e.i = Huddle.mapa.trozoTrafico(e.de, e.i, m.plano)
+    return
   end
-  olvidarPaso()
-  m.hora = hora
+  m.envio = nil
+  TriggerEvent("huddle:enlace:trafico", table.concat(e.trozos))
+end
+
+local function recorrer()
+  local r = m.recorrido
+  if not r.vehiculos then
+    r.vehiculos, r.peatones = GetAllVehicles() or {}, GetAllPeds() or {}
+    r.total = #r.vehiculos + #r.peatones
+    r.quedan = math.min(r.total, ENTIDADES_MUESTRA)
+    r.i = r.total > ENTIDADES_MUESTRA and m.turno % r.total or 0
+    m.turno = r.i + r.quedan
+    return
+  end
+  for _ = 1, math.min(ENTIDADES_TICK, r.quedan) do
+    local i = r.i % r.total + 1
+    r.i, r.quedan = r.i + 1, r.quedan - 1
+    local coche = i <= #r.vehiculos
+    local ok, c = pcall(coche and Huddle.mapa.mirarVehiculo or Huddle.mapa.mirarPeaton, coche and r.vehiculos[i] or r.peatones[i - #r.vehiculos], r.ocupados)
+    if ok and c then Huddle.mapa.sumarTrafico(m.trafico, c.x, c.y, c.z, coche) end
+  end
+  if r.quedan <= 0 then m.recorrido = nil end
 end
 
 local function empezar(ahora, cuantos)
   local cada = Huddle.mapa.cadencia(m.cada, cuantos)
   local ve = m.una or (m.cada > 0 and ahora - m.ultimo >= cada)
-  local pisa = ahora - m.muestra >= MUESTRA_MS
+  local pisa = m.horas > 0 and ahora - m.muestra >= MUESTRA_MS
   if not ve and not pisa then return false end
   local lista = {}
   for f in pairs(Huddle.estado.jugadores) do lista[#lista + 1] = f end
@@ -155,7 +200,7 @@ local function empezar(ahora, cuantos)
     m.una = false
   end
   if pisa then m.muestra = ahora end
-  m.lectura = { ve = ve, pisa = pisa, cada = m.cada > 0 and cada or 0, lista = lista, i = 1, puntos = {} }
+  m.lectura = { ve = ve, pisa = pisa, cada = m.cada > 0 and cada or 0, lista = lista, i = 1, puntos = {}, ocupados = {} }
   return true
 end
 
@@ -166,14 +211,21 @@ local function avanzar()
     local f = l.lista[k]
     local j = Huddle.estado.jugadores[f]
     if j then
-      local p = leer(f, j)
-      if #l.puntos < 2048 then l.puntos[#l.puntos + 1] = p end
-      if l.pisa then Huddle.mapa.pisar(m.paso, j.licencia, p) end
+      local ok, p, coche
+      if l.ve then
+        p, coche = leer(f, j)
+        if #l.puntos < 2048 then l.puntos[#l.puntos + 1] = p end
+      else
+        ok, coche = pcall(vehiculoDe, f)
+        coche = ok and coche or nil
+      end
+      if coche then l.ocupados[coche] = true end
     end
   end
   l.i = fin + 1
   if l.i <= #l.lista then return end
   m.lectura, m.tick = nil, nil
+  if l.pisa and m.horas > 0 and not m.recorrido then m.recorrido = { ocupados = l.ocupados } end
   if l.ve and enlazado() then TriggerEvent("huddle:enlace:binario", Huddle.mapa.trama(l.puntos, l.cada, false)) end
 end
 
@@ -183,7 +235,7 @@ local function seguidos(ahora)
   local puntos = {}
   for f in pairs(m.sigue) do
     local j = Huddle.estado.jugadores[f]
-    if j then puntos[#puntos + 1] = leer(f, j) end
+    if j then puntos[#puntos + 1] = (leer(f, j)) end
   end
   if #puntos > 0 then TriggerEvent("huddle:enlace:binario", Huddle.mapa.trama(puntos, m.sc, true)) end
 end
@@ -194,13 +246,10 @@ end
 
 local function vuelta()
   contarEstado()
-  if not Huddle.mapa.activo() then
-    if m.hora and m.hora ~= os.time() // 3600 then olvidarPaso() end
-    return 1000
-  end
+  if not Huddle.mapa.activo() then return 1000 end
   local ahora = GetGameTimer()
-  cerrarHora(ahora)
-  if m.lectura and vaMal(ahora) then
+  cerrarTrafico()
+  if (m.lectura or m.recorrido or m.envio) and vaMal(ahora) then
     frenar(ahora)
     return 1000
   end
@@ -209,11 +258,19 @@ local function vuelta()
     local n = 0
     for _ in pairs(Huddle.estado.jugadores) do n = n + 1 end
     seguidos(ahora)
-    if not empezar(ahora, n) then return m.cada > 0 and 200 or 1000 end
+    if not empezar(ahora, n) then
+      if not m.recorrido and not m.envio then
+        m.tick = nil
+        return m.cada > 0 and 200 or 1000
+      end
+      m.tick = ahora
+      if m.recorrido then recorrer() else enviarTrafico() end
+      return 0
+    end
   end
   m.tick = ahora
   avanzar()
-  return m.lectura and 0 or 200
+  return (m.lectura or m.recorrido or m.envio) and 0 or 200
 end
 
 AddEventHandler("huddle:enlace:estado", function(que)

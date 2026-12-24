@@ -14,7 +14,7 @@ Recurso de servidor, en Lua y de código abierto, que conecta tu servidor de Fiv
 - **Cuenta atrás del reinicio de txAdmin** en el lateral de la comunidad en Huddle.
 - **Puesto de staff (desde la 1.4.0).** Si el dueño de la comunidad lo enciende en Huddle, el staff ve en directo quién está jugando (nombre, número, ping, tiempo de esta sesión y si tiene la cuenta vinculada), abre la ficha de cada jugador y puede mandarle un mensaje, avisarle, expulsarle, revivirle o congelarle desde Huddle.
 - **Sanciones (desde la 1.5.0).** El staff suspende desde Huddle, con motivo, duración y pruebas. El recurso guarda la lista firmada y la aplica al conectar, también si Huddle no responde.
-- **Mapa en directo (desde la 1.6.0).** Si lo enciendes, el staff con permiso ve en Huddle dónde está cada jugador mientras lo mira. Apagado de serie. Ninguna posición se guarda.
+- **Mapa en directo (desde la 1.6.0).** Si lo enciendes, el staff con permiso ve en Huddle dónde está cada jugador mientras lo mira. Apagado de serie. Ninguna posición se guarda. Desde la 1.7.0, las calles se dibujan con el tráfico del propio juego.
 - **Avisos en el chat con Huddle RP.** Los avisos de txAdmin (reinicio programado o cancelado, apagado, sanciones, expulsiones, avisos y anuncios) y las entradas y salidas del servidor, agrupadas cada 2 minutos, salen en los canales que elijas de tu comunidad.
 
 Huddle Gamers es una herramienta para tu comunidad: el recurso no vende ventajas, no pone anuncios en el juego y no cobra por la lista blanca ni por la prioridad en la cola, que solo dependen de los roles que das tú. Huddle+ no da nada dentro de FiveM. Si cobras algo en tu servidor, sigue las normas de Cfx.re para creadores: nada de vender ventajas ni de poner anuncios o patrocinios dentro del juego.
@@ -64,6 +64,16 @@ Se enciende en Huddle, no en `server.cfg`: en la ventana del servidor, **Recurso
 - **Aviso al entrar.** La primera vez que alguien entra con el puesto encendido, la pantalla de conexión le enseña qué guarda el servidor, con el botón **Entendido** (como mucho 20 segundos; después sigue sola). El recurso recuerda en su `KVP` que lo vio, por huella de la licencia, y vuelve a enseñarlo si cambia el texto. Esa marca lleva el día y se borra sola si la persona no vuelve en un año. Dilo también en las normas de tu servidor.
 - **`/privacidad`** (o `/privacy`) enseña ese texto y el enlace a la política. **`/privacidad borrar`** (o `/privacy delete`) da al jugador un código de 30 minutos para borrar su ficha en huddlegamers.com/privacidad/fivem, sin cuenta y sin dar más datos. Recibirás un aviso de cada borrado.
 
+## Vincular con un número (desde la 1.7.0)
+
+Quien pulsa «Entrar» en Huddle y conecta en los cinco minutos siguientes ve un número de dos cifras en la pantalla de conexión y lo elige en Huddle, sin copiar el código. Quien tiene permisos en el servidor lo escribe. Solo hay un intento por conexión; el código sigue debajo y es lo único que sale si fallan, si conectan más de dos personas a la vez o si nadie ha pulsado «Entrar».
+
+Acertar el número no vincula todavía. El recurso enseña «Vas a entrar como {nombre} en Huddle Gamers» y espera: solo «Sí, soy yo» crea el vínculo. Con «No soy yo», al desconectar o si caduca, no se vincula nada y queda el código. La pregunta por el número sale solo con una o dos personas conectando a la vez; con más, Huddle lo explica y manda al código.
+
+Un vínculo hecho con el número da la entrada, la lista blanca y la cola, pero no el puesto de staff ni grupos ACE. Si esa persona recibe después permisos en la comunidad, el recurso se lo dice en la tarjeta de conexión y, si ya está jugando, una sola vez en su chat: tiene que confirmar que es ella con el número escrito o con el código.
+
+**Quitar un vínculo desde el juego.** Quien juega escribe `/huddle desvincular` en el chat y se borra, sin límite de tiempo, el vínculo hecho con el número de su propia cuenta del juego. El servidor usa la licencia de quien escribe, así que nadie puede quitar el de otra persona. Los vínculos hechos con el código o con Cfx.re se quitan en Huddle.
+
 ## Sanciones (desde la 1.5.0)
 
 Van con el puesto de staff: no hay que tocar `server.cfg`. Se ponen, se acortan y se levantan en Huddle, y siempre las decide una persona.
@@ -81,7 +91,7 @@ Van con el puesto de staff: no hay que tocar `server.cfg`. Se ponen, se acortan 
 
 ## Mapa en directo (desde la 1.6.0)
 
-Está apagado de serie y hacen falta las dos cosas: que el dueño de la comunidad, con la verificación en dos pasos activada, encienda **Mapa en directo** en Huddle, en **Lista blanca y roles ACE**, y poner esta línea en `server.cfg` antes de `ensure huddle`:
+Está apagado de serie y hacen falta las dos cosas: que el dueño de la comunidad, con la verificación en dos pasos activada, encienda **Mapa en directo** en Huddle, en **Lista blanca y roles**, y poner esta línea en `server.cfg` antes de `ensure huddle`:
 
 ```cfg
 set huddle_mapa 1
@@ -92,10 +102,21 @@ Necesita el puesto de staff encendido y OneSync. En Huddle lo ve quien tenga los
 - **Qué lee.** De cada jugador, su posición, su rumbo, su velocidad, el tipo de vehículo (coche, moto, aeronave o barco) y su instancia (`routing bucket`), siempre desde el servidor. `cliente.lua` no interviene en la lectura.
 - **Cuándo.** Solo mientras alguien del staff mira: cada 2 segundos hasta 500 jugadores, cada 3 hasta 1.000 y cada 5 con más. A quien se sigue, cada segundo. Sin nadie mirando no sale ninguna posición.
 - **Cuánto cuesta.** La lectura se reparte entre ticks, 250 jugadores como mucho en cada uno. Si el servidor va justo (3 ticks de más de 100 ms en 10 segundos, o uno de más de 250), el mapa descansa 30 segundos y lo dice en Huddle.
-- **Capa de paso.** Para enseñar por dónde pasa la gente sin decir quién ni cuándo, con el mapa encendido el recurso mira cada 5 segundos, solo en su memoria, en qué celda de 25 metros está cada persona. Al acabar la hora manda a Huddle únicamente las celdas por las que pasaron 3 personas distintas o más, sin nombres, cuentas ni horas, y solo si en esa hora jugaron al menos 10. Luego lo olvida todo. Huddle lo añade al mapa al día siguiente.
 - **Aviso al entrar.** Con `huddle_mapa 1`, el texto dice también que el staff ve la posición en el mapa, así que sale una vez más a quien ya lo había visto. A quien ya está dentro cuando se enciende, se lo enseña una vez en pantalla y en el chat.
 
-**Para actualizar desde la 1.5.0**, cambia la carpeta `huddle` y reinicia el servidor. Con una versión anterior, Huddle dice que el mapa necesita la 1.6.0 y todo lo demás sigue igual.
+### Plano trazado (desde la 1.7.0)
+
+Con el mapa encendido, el recurso dibuja las calles de tu servidor a partir del **tráfico del juego**, no de los jugadores ni de imágenes del juego.
+
+- **Qué lee.** Cada 5 segundos mira los coches, motos y peatones que crea el juego y se están moviendo. Descarta a los jugadores, los vehículos en los que va alguien (por eso mira en qué vehículo va cada jugador, sin guardarlo ni mandarlo), los aparcados, lo que crean los scripts y las demás instancias. De cada uno apunta solo la celda de 10 metros, la altura y si es coche o peatón.
+- **Qué manda.** Una vez por hora (cada 6 en modo ahorro), un lote con esas celdas y sus cuentas, de 160 KB como mucho, y lo olvida. No lleva nombres, identificadores ni nada que diga quién jugaba.
+- **Cuánto cuesta.** Se reparte entre ticks: 500 entidades como mucho en cada uno y 4.000 por muestra; con más, se turnan. Si el servidor va justo, también descansa.
+- **Cuándo se ve.** Una celda sale en el plano cuando se ha visto tráfico en ella en **3 horas distintas**, y el plano cambia **una vez al día**: lo que llega a 3 hoy se ve mañana. Un viaje suelto no se ve. Lo que no llega a 3 no se enseña de ninguna forma y Huddle lo borra a los 30 días como mucho.
+- **Qué se puede intuir.** El juego solo crea tráfico alrededor de los jugadores. En un servidor con una o dos personas, el plano deja intuir al staff las zonas a las que van siempre; nunca quién, a qué hora ni en qué orden.
+- **Qué esperar.** Tarda. Los primeros días solo se ve la rejilla, y en modo ahorro tarda más, porque cada lote de 6 horas cuenta como una. Si tu servidor quita los coches y peatones del juego, no hay calles que dibujar.
+- **Empezar de cero.** El dueño puede pulsar **Borrar el plano** en Huddle, en **Zonas del servidor**, debajo del mapa. Se borra también lo que aún no se enseña y lo que el recurso llevaba apuntado en esa hora. Al quitar el servidor de Huddle o traspasarlo a otra comunidad, se borra solo.
+
+**Para actualizar desde la 1.5.0 o la 1.6.0**, cambia la carpeta `huddle` y reinicia el servidor; no hay ajustes nuevos. Con la 1.6.0 el mapa sigue funcionando con la rejilla; la capa de paso que mandaba esa versión ya no se usa y Huddle la descarta. Con una versión anterior, Huddle dice que el mapa necesita la 1.6.0 y todo lo demás sigue igual.
 
 ## Ajustes en `server.cfg`
 

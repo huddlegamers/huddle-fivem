@@ -214,6 +214,268 @@ prueba("sin vínculo: enseña el código, lo vuelve a preguntar y entra al vincu
   verdad(reenviado, "manda el código que ya enseñó")
 end)
 
+prueba("T-250: con número, la tarjeta enseña el número grande y el código debajo; sin número o con uno raro, la de siempre", function()
+  local numero = 42
+  local a = montar(responder(function(c)
+    return { v = 1, comunidad = "Los Santos RP", ajustes = { exigir = true }, entradas = entradaDe(c, function(e) return { f = e.f, t = "codigo", codigo = "ABCD-EFGH", caducaMs = 600000, opcional = false, numero = numero } end) }
+  end))
+  local d = Arnes.conectar(a, 70101, { license = LIC_B })
+  Arnes.avanzar(a, 2000)
+  local pedida = nil
+  for _, p in ipairs(a.peticiones) do pedida = pedida or p.cuerpo.entradas and p.cuerpo.entradas[1] end
+  igual(pedida.numero, true, "dice que sabe enseñar números")
+  igual(pedida.rechaza, nil)
+  igual(pedida.confirma, nil)
+  local t = d.tarjetas[#d.tarjetas]
+  igual(t.body[3].text, "42")
+  igual(t.body[3].size, "ExtraLarge")
+  verdad(t.body[5].text:find("¿No te sale en Huddle?", 1, true), "el código sigue debajo")
+  igual(t.body[7].text, "ABCD-EFGH")
+  for _, raro in ipairs({ 7, 100, "42", 42.5 }) do
+    numero = raro
+    Arnes.avanzar(a, 6000)
+    igual(d.tarjetas[#d.tarjetas].body[3].text, "ABCD-EFGH", tostring(raro))
+  end
+end)
+
+local function conPropuesta(opciones)
+  local m = { vinculado = false, propuesta = "propuestaAAA", vistas = {}, exigir = true, caido = false }
+  for k, v in pairs(opciones or {}) do m[k] = v end
+  m.a = montar(function(p)
+    if m.caido then return 0, "", {} end
+    return responder(function(c)
+      return { v = 1, ajustes = { exigir = m.exigir }, entradas = entradaDe(c, function(e)
+        m.vistas[#m.vistas + 1] = e
+        if e.desvincula then
+          local habia = m.vinculado
+          m.vinculado = false
+          return { f = e.f, t = "desvinculado", r = habia and "hecho" or "nada" }
+        end
+        if e.rechaza then
+          if e.rechaza == m.propuesta then m.propuesta = nil end
+          if not e.codigo then return { f = e.f, t = "retirada" } end
+        end
+        if e.confirma and e.confirma == m.propuesta then
+          m.propuesta = nil
+          m.vinculado = true
+          if m.pierde then
+            m.pierde = false
+            m.caido = true
+          end
+        end
+        if m.vinculado then return { f = e.f, t = "dentro", usuario = "01JUSUARIO0002", grupos = { "hg_mod" }, staff = true } end
+        if m.propuesta then return { f = e.f, t = "confirmar", propuesta = m.propuesta, nombre = "Ana", codigo = "ABCD-EFGH", caducaMs = 600000, opcional = not m.exigir } end
+        return { f = e.f, t = "codigo", codigo = "ABCD-EFGH", caducaMs = 600000, opcional = not m.exigir }
+      end) }
+    end)(p)
+  end)
+  function m.con(campo)
+    local n = 0
+    for _, e in ipairs(m.vistas) do if e[campo] then n = n + 1 end end
+    return n
+  end
+  return m
+end
+
+prueba("T-250: «Vas a entrar como…» no sigue sola; solo «Sí, soy yo» confirma, y con esa propuesta", function()
+  local m = conPropuesta()
+  local d = Arnes.conectar(m.a, 70102, { license = LIC_B })
+  Arnes.avanzar(m.a, 60000)
+  igual(#d.tarjetas, 1, "no se repinta mientras espera")
+  local t = d.tarjetas[1]
+  verdad(t.body[2].text:find("Vas a entrar como Ana en Huddle Gamers", 1, true), "dice el nombre")
+  igual(t.actions[1].title, "Sí, soy yo")
+  igual(t.actions[2].title, "No soy yo")
+  verdad(not d.hecho, "un minuto después sigue esperando")
+  igual(m.vinculado, false)
+  igual(m.con("confirma"), 0)
+  d.responder({ accion = "confirmar" })
+  Arnes.avanzar(m.a, 2000)
+  verdad(d.hecho, "entra")
+  igual(d.motivo, nil)
+  igual(m.con("confirma"), 1)
+  verdad(#m.a.ordenes > 0, "recibe sus grupos")
+end)
+
+prueba("T-250: «No soy yo» retira la propuesta y vuelve al código, con «Entrar sin vincular» si se puede", function()
+  for _, exigir in ipairs({ true, false }) do
+    local m = conPropuesta({ exigir = exigir })
+    local d = Arnes.conectar(m.a, 70103, { license = LIC_B })
+    Arnes.avanzar(m.a, 2000)
+    d.responder({ accion = "rechazar" })
+    Arnes.avanzar(m.a, 2000)
+    igual(m.con("rechaza"), 1)
+    igual(m.vinculado, false)
+    verdad(not d.hecho, "no entra con la cuenta de otra persona")
+    local t = d.tarjetas[#d.tarjetas]
+    igual(t.body[3].text, "ABCD-EFGH")
+    igual(#t.actions, exigir and 1 or 2)
+    if not exigir then
+      d.responder({ accion = "saltar" })
+      Arnes.avanzar(m.a, 1000)
+      verdad(d.hecho, "entra sin vincular")
+      igual(d.motivo, nil)
+    end
+  end
+end)
+
+prueba("T-250: si se desconecta o se le pasa el tiempo sin contestar, la propuesta se retira y no se vincula", function()
+  local m = conPropuesta()
+  Arnes.conectar(m.a, 70104, { license = LIC_B })
+  Arnes.avanzar(m.a, 2000)
+  m.a.jugadores[70104].vivo = false
+  Arnes.avanzar(m.a, 3000)
+  igual(m.con("rechaza"), 1)
+  igual(m.vistas[#m.vistas].codigo, nil, "sin código: no toca el de una conexión nueva")
+  igual(m.con("confirma"), 0)
+  local n = conPropuesta()
+  local d = Arnes.conectar(n.a, 70105, { license = LIC_B })
+  Arnes.avanzar(n.a, 620000)
+  verdad(d.hecho, "termina")
+  verdad(d.motivo:find("ha caducado", 1, true), "lo explica")
+  igual(n.con("rechaza"), 1)
+  igual(n.vinculado, false)
+end)
+
+prueba("T-250: si Huddle no contesta al confirmar se dice y se puede repetir; si sigue caído no entra", function()
+  local m = conPropuesta()
+  local d = Arnes.conectar(m.a, 70106, { license = LIC_B })
+  Arnes.avanzar(m.a, 2000)
+  m.caido = true
+  d.responder({ accion = "confirmar" })
+  Arnes.avanzar(m.a, 1500)
+  verdad(not d.hecho, "no entra")
+  verdad(d.tarjetas[#d.tarjetas].body[4].text:find("no responde", 1, true), "lo explica")
+  m.caido = false
+  d.responder({ accion = "confirmar" })
+  Arnes.avanzar(m.a, 2000)
+  verdad(d.hecho, "entra al repetir")
+  igual(d.motivo, nil)
+  local n = conPropuesta()
+  local e = Arnes.conectar(n.a, 70107, { license = LIC_B })
+  Arnes.avanzar(n.a, 2000)
+  n.caido = true
+  e.responder({ accion = "confirmar" })
+  Arnes.avanzar(n.a, 20000)
+  verdad(e.hecho, "acaba")
+  verdad(e.motivo:find("no responde", 1, true), "lo explica al salir")
+  igual(n.vinculado, false)
+end)
+
+prueba("T-250: si la confirmación llegó pero se perdió la respuesta y luego dice que no, se deshace", function()
+  local m = conPropuesta({ pierde = true })
+  local real = m.a.servidor
+  m.a.servidor = function(p)
+    local perdia = m.pierde
+    local c, t, x = real(p)
+    if perdia and not m.pierde then return 0, "", {} end
+    return c, t, x
+  end
+  local d = Arnes.conectar(m.a, 70108, { license = LIC_B })
+  Arnes.avanzar(m.a, 2000)
+  d.responder({ accion = "confirmar" })
+  Arnes.avanzar(m.a, 1500)
+  igual(m.vinculado, true, "Huddle sí lo apuntó")
+  verdad(not d.hecho)
+  m.caido = false
+  d.responder({ accion = "rechazar" })
+  Arnes.avanzar(m.a, 4000)
+  igual(m.vinculado, false)
+  verdad(not d.hecho, "vuelve al código")
+  igual(d.tarjetas[#d.tarjetas].body[3].text, "ABCD-EFGH")
+end)
+
+prueba("T-250: si la propuesta se cancela en Huddle, vuelve al código y dice por qué", function()
+  local m = conPropuesta()
+  local d = Arnes.conectar(m.a, 70109, { license = LIC_B })
+  Arnes.avanzar(m.a, 2000)
+  m.propuesta = nil
+  Arnes.avanzar(m.a, 12000)
+  verdad(d.tarjetas[#d.tarjetas].body[2].text:find("No hemos vinculado nada", 1, true), "sigue diciéndolo tras repasar")
+  igual(d.tarjetas[#d.tarjetas].body[4].text, "ABCD-EFGH")
+end)
+
+prueba("T-250: /huddle desvincular quita solo el vínculo de quien lo escribe, a cualquier hora, y sus permisos", function()
+  local m = conPropuesta({ vinculado = true })
+  local d = Arnes.conectar(m.a, 70110, { license = LIC_B })
+  Arnes.avanzar(m.a, 2000)
+  verdad(d.hecho)
+  Arnes.unir(m.a, 70110, 12)
+  Arnes.avanzar(m.a, 3600000)
+  igual(Huddle.estado.jugadores[12].usuario, "01JUSUARIO0002")
+  Arnes.comando(m.a, "huddle", 12, {})
+  verdad(m.a.cliente[#m.a.cliente].args[1].args[2]:find("/huddle desvincular", 1, true), "sin nada, lo explica")
+  Arnes.comando(m.a, "huddle", 0, { "desvincular" })
+  Arnes.avanzar(m.a, 1500)
+  igual(m.con("desvincula"), 0, "la consola no desvincula a nadie")
+  Arnes.comando(m.a, "huddle", 12, { "desvincular", LIC_A, "1" })
+  Arnes.avanzar(m.a, 2000)
+  igual(m.con("desvincula"), 1)
+  local pedida = nil
+  for _, e in ipairs(m.vistas) do if e.desvincula then pedida = e end end
+  igual(pedida.licencia, LIC_B, "la licencia es la de quien escribe, no la que pida")
+  igual(Huddle.estado.jugadores[12].usuario, nil)
+  igual(Huddle.estado.jugadores[12].staff, false)
+  igual(Huddle.estado.aplicados[LIC_B], nil, "sin grupos")
+  verdad(m.a.cliente[#m.a.cliente].args[1].args[2]:find("ya no está vinculado", 1, true))
+  Arnes.comando(m.a, "huddle", 12, { "unlink" })
+  verdad(m.a.cliente[#m.a.cliente].args[1].args[2]:find("Espera", 1, true), "con freno")
+  Arnes.avanzar(m.a, 11000)
+  Arnes.comando(m.a, "huddle", 12, { "unlink" })
+  Arnes.avanzar(m.a, 2000)
+  verdad(m.a.cliente[#m.a.cliente].args[1].args[2]:find("no está vinculado con ninguna", 1, true))
+end)
+
+prueba("T-250: con permisos nuevos y vínculo de un toque, la tarjeta dice por qué y dentro se avisa una sola vez", function()
+  local poder = false
+  local a = montar(responder(function(c)
+    local r = { v = 1, ajustes = { exigir = false }, entradas = entradaDe(c, function(e)
+      if poder then return { f = e.f, t = "codigo", codigo = "ABCD-EFGH", caducaMs = 600000, opcional = true, motivo = "permisos" } end
+      return { f = e.f, t = "dentro", usuario = "01JUSUARIO0002", grupos = {}, debil = true }
+    end) }
+    if c.latido then r.grupos = { ["01JUSUARIO0002"] = poder and { g = { "hg_mod" }, s = true, p = 0 } or { g = {}, s = false, p = 0 } } end
+    return r
+  end))
+  Arnes.conectar(a, 70111, { license = LIC_B })
+  Arnes.avanzar(a, 2000)
+  Arnes.unir(a, 70111, 13)
+  Arnes.avanzar(a, 20000)
+  local antes = #a.cliente
+  poder = true
+  Arnes.avanzar(a, 60000)
+  igual(#a.cliente, antes + 1, "un solo aviso")
+  verdad(a.cliente[#a.cliente].args[1].args[2]:find("Ahora tienes permisos en este servidor", 1, true))
+  igual(a.cliente[#a.cliente].f, 13)
+  igual(Huddle.estado.jugadores[13].staff, false, "sin permisos aunque otra licencia suya los tenga")
+  igual(Huddle.estado.aplicados[LIC_B], nil)
+  Arnes.reiniciar(a, RAIZ)
+  Arnes.avanzar(a, 30000)
+  igual(#a.cliente, antes + 1, "ni al reiniciar el recurso")
+  local d = Arnes.conectar(a, 70112, { license = LIC_B })
+  Arnes.avanzar(a, 8000)
+  local t = d.tarjetas[#d.tarjetas]
+  verdad(t.body[2].text:find("Ahora tienes permisos en este servidor: confirma que eres tú", 1, true))
+  igual(t.body[4].text, "ABCD-EFGH")
+end)
+
+prueba("T-250: si Huddle ya no manda los permisos sino que falta confirmarlos, avisa una vez", function()
+  local falta = false
+  local a = montar(responder(function(c)
+    local r = { v = 1, ajustes = { exigir = false }, entradas = entradaDe(c, function(e) return { f = e.f, t = "dentro", usuario = "01JUSUARIO0002", grupos = {}, debil = true } end) }
+    if c.latido then r.grupos = { ["01JUSUARIO0002"] = { g = {}, s = false, p = 0, c = falta or nil } } end
+    return r
+  end))
+  Arnes.conectar(a, 70113, { license = LIC_B })
+  Arnes.avanzar(a, 2000)
+  Arnes.unir(a, 70113, 14)
+  Arnes.avanzar(a, 20000)
+  local antes = #a.cliente
+  falta = true
+  Arnes.avanzar(a, 60000)
+  igual(#a.cliente, antes + 1)
+  verdad(a.cliente[#a.cliente].args[1].args[2]:find("Ahora tienes permisos en este servidor", 1, true))
+end)
+
 prueba("vincular opcional: «Entrar sin vincular» deja pasar", function()
   local a = montar(responder(function(c)
     return { v = 1, ajustes = { exigir = false }, entradas = entradaDe(c, function(e) return { f = e.f, t = "codigo", codigo = "WXYZ-2345", caducaMs = 600000, opcional = true } end) }
@@ -1679,7 +1941,7 @@ prueba("sanciones: por HTTPS la lista llega con la clave y la sal, y solo se pid
   Huddle.estado.staff.sanciones = true
   Arnes.avanzar(a, 602000)
   igual(#pedidas, 1)
-  igual(pedidas[1].version, "1.6.0")
+  igual(pedidas[1].version, "1.7.0")
   igual(pedidas[1].sanciones.z, "Europe/Madrid")
   igual(Huddle.estado.san.v, 4)
   verdad(Huddle.estado.san.ix.porId["S-AAAAAA"])
@@ -1838,8 +2100,8 @@ prueba("mapa: con más gente va más despacio y reparte la lectura en ticks", fu
   local mayor, previa = 0, a.lecturas or 0
   for _ = 1, 40 do
     Arnes.paso(a, 50)
-    mayor = math.max(mayor, a.lecturas - previa)
-    previa = a.lecturas
+    mayor = math.max(mayor, (a.lecturas or 0) - previa)
+    previa = a.lecturas or 0
   end
   igual(mayor, 250, "como mucho 250 por tick")
   igual(#en.tramas, 1)
@@ -1899,93 +2161,261 @@ prueba("mapa: seguir responde con nombre y ficha, manda 1 por segundo y se corta
   igual(todos[#todos].j, nil, "al irse avisa")
 end)
 
-local function hora(a, en, gente, vueltas)
-  recibir(a, MAPA_SI)
-  a.epoca = 1765900800 - a.reloj // 1000
-  Arnes.avanzar(a, 6000)
-  for v = 1, vueltas or 1 do
-    for i in ipairs(gente) do a.jugadores[i].pos = gente[i][v] or gente[i][1] end
-    Arnes.avanzar(a, 6000)
-  end
-  a.epoca = a.epoca + 3600
-  Arnes.avanzar(a, 1500)
-  local celdas = {}
-  for _, m in ipairs(deTipo(en, "paso")) do
-    local d = deBase64(m.c)
-    for i = 1, #d, 4 do
-      local x, y = string.unpack("<i2i2", d, i)
-      celdas[#celdas + 1] = x .. ":" .. y
-    end
-  end
-  return celdas
-end
-
 local function repartir(n, fn)
   local g = {}
   for i = 1, n do g[i] = fn(i) end
   return g
 end
 
-prueba("capa de paso: solo celdas con 3 personas distintas en la hora, nunca con menos ni con poca gente", function()
-  local quietos = repartir(12, function(i) return { i <= 3 and { x = 110, y = 60 } or i <= 5 and { x = 510, y = 60 } or { x = 2000 + i * 100, y = 60 } } end)
-  local a, en = conMapa(repartir(12, function(i) return { x = -5000 - i * 100, y = 3000 } end))
-  local c = hora(a, en, quietos)
-  igual(#c, 1)
-  igual(c[1], "4:2")
-  local b, eb = conMapa(repartir(9, function(i) return { x = -5000 - i * 100, y = 3000 } end))
-  igual(#hora(b, eb, repartir(9, function() return { { x = 110, y = 60 } } end)), 0, "con 9 personas en la hora no sale nada")
+local MIRA_NADIE = { t = "mapa", n = 0, cada = 0, sc = 0, tr = 1 }
+
+local function deTrafico(t)
+  local d = deBase64(t)
+  local version, cero, n, plano = string.unpack("<BBI2I4", d)
+  local r = { version = version, cero = cero, n = n, plano = plano, bytes = #d, c = {} }
+  for i = 0, n - 1 do
+    local cx, cy, z, coches, peatones = string.unpack("<i2i2i2BB", d, 9 + i * 8)
+    local k = cx .. ":" .. cy
+    r.c[k] = r.c[k] or {}
+    table.insert(r.c[k], { z = z, coches = coches, peatones = peatones })
+  end
+  return r
+end
+
+local function conTrafico(entidades, jugadores, orden)
+  local a, en = conMapa(jugadores)
+  en.trafico = {}
+  AddEventHandler("huddle:enlace:trafico", function(t) en.trafico[#en.trafico + 1] = deTrafico(t) end)
+  for i, x in ipairs(entidades) do a.entidades[500000 + i] = x end
+  a.epoca = 1765900800 - a.reloj // 1000
+  recibir(a, MAPA_SI)
+  recibir(a, orden or MIRA_NADIE)
+  return a, en
+end
+
+local function coche(x, y, extra)
+  local r = { clase = "vehiculo", veh = "automobile", x = x, y = y, z = 30, vel = 12.0 }
+  for k, v in pairs(extra or {}) do r[k] = v end
+  return r
+end
+
+local function peaton(x, y, extra)
+  local r = { clase = "ped", x = x, y = y, z = 30, vel = 1.4 }
+  for k, v in pairs(extra or {}) do r[k] = v end
+  return r
+end
+
+local function cerrarHoraTrafico(a, horas)
+  a.epoca = a.epoca + 3600 * (horas or 1)
+  Arnes.avanzar(a, 3000)
+end
+
+prueba("tráfico: solo cuenta coches y peatones del juego que se mueven; nunca a un jugador, ni como conductor ni como pasajero (PS-27)", function()
+  local a, en = conTrafico({
+    coche(105, 205),
+    coche(1105, 205, { pop = 7 }),
+    coche(1205, 205, { pop = 2 }),
+    coche(1305, 205, { conductor = 1001 }),
+    coche(1405, 205),
+    coche(1505, 205, { vel = 0.2 }),
+    coche(1605, 205, { veh = "heli" }),
+    coche(1705, 205, { inst = 4 }),
+    coche(1805, 205, { conductor = 0 }),
+    peaton(-105, 205),
+    peaton(-1105, 205, { pop = 7 }),
+    peaton(-1205, 205, { dentro = 500001 }),
+    peaton(-1305, 205, { vel = 0.0 })
+  }, { { x = 3005, y = 205, vel = 5.0 }, { x = 3105, y = 205, vel = 15.0, veh = "automobile" }, { x = 1405, y = 205, vel = 12.0, pasajero = 500005 } })
+  a.jugadores[1].pop, a.jugadores[2].pop = 5, 5
+  Arnes.avanzar(a, 11000)
+  cerrarHoraTrafico(a)
+  igual(#en.trafico, 1)
+  local t = en.trafico[1]
+  igual(t.version, 2)
+  igual(t.n, 2, "solo dos celdas")
+  igual(t.bytes, 8 + 2 * 8)
+  verdad(t.c["10:20"][1].coches >= 2 and t.c["10:20"][1].peatones == 0, "el coche")
+  verdad(t.c["-11:20"][1].peatones >= 2 and t.c["-11:20"][1].coches == 0, "el peatón")
+  igual(t.c["10:20"][1].z, 30)
 end)
 
-prueba("capa de paso: la misma persona muchas veces, el que vuelve a entrar, otra instancia, el aire y el fondo no cuentan", function()
-  local a, en = conMapa(repartir(12, function(i) return { x = -5000 - i * 100, y = 3000 } end))
-  local gente = repartir(12, function(i)
-    if i <= 2 then return { { x = 110, y = 60 }, { x = 111, y = 61 }, { x = 112, y = 62 } } end
-    if i <= 5 then return { { x = 1000, y = 60, inst = 4 } } end
-    if i <= 8 then return { { x = 1500, y = 60, veh = "heli" } } end
-    return { { x = 2000, y = 60, z = -99 } }
-  end)
-  Huddle.estado.jugadores[40] = { licencia = Huddle.estado.jugadores[1].licencia }
-  a.jugadores[40] = { ids = {}, vivo = true, nombre = "Otra vez", pos = { x = 113, y = 63 } }
-  igual(#hora(a, en, gente, 3), 0)
+prueba("tráfico: un puente y la calle de debajo son dos alturas de la misma celda, y una tercera se descarta", function()
+  local t = Huddle.mapa.traficoNuevo()
+  for _ = 1, 300 do Huddle.mapa.sumarTrafico(t, 5, 5, 30.0, true) end
+  Huddle.mapa.sumarTrafico(t, 6, 6, 34.0, false)
+  Huddle.mapa.sumarTrafico(t, 7, 7, 42.0, true)
+  igual(Huddle.mapa.sumarTrafico(t, 7, 7, 60.0, true), false)
+  igual(Huddle.mapa.sumarTrafico(t, 16010, 0, 30.0, true), false, "fuera del mundo")
+  igual(Huddle.mapa.sumarTrafico(t, 0 / 0, 0, 30.0, true), false, "sin número")
+  igual(#t.claves, 2)
+  local d = deTrafico((Huddle.mapa.trozoTrafico(t, 1)))
+  igual(d.c["0:0"][1].coches, 255, "el contador no da la vuelta")
+  igual(d.c["0:0"][1].peatones, 1)
+  igual(d.c["0:0"][2].z, 42)
 end)
 
-prueba("capa de paso: el mensaje solo lleva celdas, y al apagar el mapa se olvida la hora", function()
-  local a, en = conMapa(repartir(12, function(i) return { x = -5000 - i * 100, y = 3000 } end))
-  local c = hora(a, en, repartir(12, function() return { { x = -30, y = -30 } } end))
-  igual(c[1], "-2:-2")
-  local claves = {}
-  for k in pairs(deTipo(en, "paso")[1]) do claves[#claves + 1] = k end
-  table.sort(claves)
-  igual(table.concat(claves, ","), "c,t", "ni quién ni cuándo")
+prueba("tráfico: con el mapa apagado, sin permiso, sin que Huddle lo pida o en ahorro máximo, no mira ni una entidad", function()
+  for _, caso in ipairs({ { convar = false }, { permiso = false }, { orden = { t = "mapa", n = 0, cada = 0, sc = 0 } }, { orden = { t = "mapa", n = 0, cada = 0, sc = 0, tr = 0 } } }) do
+    local a, en = conTrafico({ coche(5, 5) }, { { x = 1, y = 1 } }, caso.orden)
+    if caso.convar == false then a.convars.huddle_mapa = "0" end
+    if caso.permiso == false then recibir(a, { t = "permisos", panel = true, ordenes = true, mapa = false, nombre = "Bahía Cobalto" }) end
+    a.miradas, a.listados = 0, 0
+    Arnes.avanzar(a, 1200)
+    a.miradas, a.listados = 0, 0
+    Arnes.avanzar(a, 20000)
+    cerrarHoraTrafico(a)
+    igual(a.listados, 0)
+    igual(a.miradas, 0)
+    igual(#en.trafico, 0)
+  end
+end)
+
+prueba("tráfico: al apagar el mapa se olvida lo de la hora; si solo se cae el enlace, se conserva", function()
+  local a, en = conTrafico({ coche(5, 5) }, { { x = 1, y = 1 } })
   Arnes.avanzar(a, 6000)
-  verdad(Huddle.mapa.actual.paso.cuantas > 0)
-  recibir(a, { t = "permisos", panel = true, ordenes = true, sanciones = false, mapa = false, nombre = "Bahía Cobalto" })
-  igual(Huddle.mapa.actual.paso.cuantas, 0)
-  for k, v in pairs(a.kvp) do verdad(not tostring(k):find("mapa", 1, true) and not tostring(v):find("mapa", 1, true), "nada en disco") end
+  verdad(#Huddle.mapa.actual.trafico.claves > 0)
+  TriggerEvent("huddle:enlace:estado", "cerrado")
+  Arnes.avanzar(a, 2000)
+  verdad(#Huddle.mapa.actual.trafico.claves > 0, "sin enlace sigue")
+  abrirEnlace(a, en)
+  recibir(a, MAPA_SI)
+  a.convars.huddle_mapa = "0"
+  Arnes.avanzar(a, 2000)
+  igual(#Huddle.mapa.actual.trafico.claves, 0)
+  for k, v in pairs(a.kvp) do verdad(not tostring(k):find("trafico", 1, true) and not tostring(v):find("trafico", 1, true), "nada en disco") end
 end)
+
+prueba("tráfico: al borrar el plano, lo que el recurso llevaba contado se tira, y lo nuevo va marcado con el plano nuevo", function()
+  local a, en = conTrafico({ coche(5, 5) }, {}, { t = "mapa", n = 0, cada = 0, sc = 0, tr = 1, pl = 1798000000 })
+  Arnes.avanzar(a, 6000)
+  verdad(#Huddle.mapa.actual.trafico.claves > 0)
+  recibir(a, { t = "mapa", n = 0, cada = 0, sc = 0, tr = 1, pl = 1798000000 })
+  verdad(#Huddle.mapa.actual.trafico.claves > 0, "la misma orden no borra nada")
+  a.entidades[500001].x = 905
+  recibir(a, { t = "mapa", n = 0, cada = 0, sc = 0, tr = 1, pl = 1798000777 })
+  igual(#Huddle.mapa.actual.trafico.claves, 0, "borrado al momento")
+  Arnes.avanzar(a, 6000)
+  cerrarHoraTrafico(a)
+  igual(#en.trafico, 1)
+  igual(en.trafico[1].plano, 1798000777)
+  igual(en.trafico[1].n, 1)
+  verdad(en.trafico[1].c["90:0"] ~= nil and en.trafico[1].c["0:0"] == nil, "nada de antes del borrado")
+end)
+
+prueba("tráfico: un lote a medio enviar cuando se borra el plano no sale", function()
+  local a, en = conTrafico({}, {}, { t = "mapa", n = 0, cada = 0, sc = 0, tr = 1, pl = 7 })
+  Arnes.avanzar(a, 1500)
+  for i = 0, 19999 do Huddle.mapa.sumarTrafico(Huddle.mapa.actual.trafico, (i % 200) * 10 + 5, (i // 200) * 10 + 5, 20.0, true) end
+  a.epoca = a.epoca + 3600
+  for _ = 1, 40 do
+    if not Huddle.mapa.actual.envio then Arnes.paso(a, 50) end
+  end
+  verdad(Huddle.mapa.actual.envio ~= nil, "a medias")
+  recibir(a, { t = "mapa", n = 0, cada = 0, sc = 0, tr = 1, pl = 8 })
+  Arnes.avanzar(a, 5000)
+  igual(#en.trafico, 0)
+end)
+
+prueba("lo de dónde se juntan los jugadores ya no se recoge: mirando el plano no se lee la posición de nadie ni sale nada", function()
+  local a, en = conTrafico({ coche(5, 5) }, { { x = 1, y = 1 }, { x = 2, y = 2 }, { x = 3, y = 3 }, { x = 4, y = 4 } })
+  a.lecturasJugador = 0
+  Arnes.avanzar(a, 12000)
+  igual(a.lecturasJugador, 0, "ni una posición de jugador")
+  recibir(a, { t = "mapa", n = 0, cada = 2000, sc = 1000, tr = 1 })
+  Arnes.avanzar(a, 3000)
+  verdad(a.lecturasJugador > 0, "y con alguien mirando sí, para comprobar que se cuentan")
+  en.tramas = {}
+  recibir(a, MIRA_NADIE)
+  cerrarHoraTrafico(a)
+  igual(#deTipo(en, "paso"), 0)
+  igual(#en.tramas, 0)
+  igual(#en.trafico, 1)
+  igual(Huddle.mapa.actual.paso, nil)
+end)
+
+prueba("tráfico: un lote por hora, y uno cada 6 en modo ahorro", function()
+  local a, en = conTrafico({ coche(5, 5) }, {})
+  for _ = 1, 3 do
+    Arnes.avanzar(a, 6000)
+    cerrarHoraTrafico(a)
+  end
+  igual(#en.trafico, 3)
+  recibir(a, { t = "mapa", n = 0, cada = 0, sc = 0, tr = 6 })
+  for _ = 1, 12 do
+    Arnes.avanzar(a, 6000)
+    cerrarHoraTrafico(a)
+  end
+  igual(#en.trafico, 5)
+end)
+
+prueba("tráfico: como mucho 500 entidades por tick y 4.000 por muestra, y con más va turnándose hasta verlas todas", function()
+  local entidades = {}
+  for i = 1, 6000 do entidades[i] = i % 2 == 0 and coche(i * 2 - 6000, 5) or peaton(i * 2 - 6000, 505) end
+  local a = conTrafico(entidades, {})
+  Arnes.avanzar(a, 1100)
+  local peor, total = 0, 0
+  for _, n in pairs(a.miradasTick) do
+    peor, total = math.max(peor, n), total + n
+  end
+  igual(peor, 500)
+  igual(total, 4000)
+  Arnes.avanzar(a, 11000)
+  local vistas = 0
+  for _, k in ipairs(Huddle.mapa.actual.trafico.claves) do vistas = vistas + (k and 1 or 0) end
+  igual(vistas, 2401, "todas las celdas")
+end)
+
+prueba("tráfico: el lote no pasa de 20.000 registros, se arma en trozos y llega entero", function()
+  local a, en = conTrafico({}, {})
+  Arnes.avanzar(a, 1500)
+  local t = Huddle.mapa.actual.trafico
+  for i = 0, 25000 do Huddle.mapa.sumarTrafico(t, (i % 200) * 10 + 5, (i // 200) * 10 + 5, 20.0, true) end
+  igual(#t.claves, Huddle.mapa.REGISTROS_TRAFICO)
+  cerrarHoraTrafico(a)
+  igual(#en.trafico, 1)
+  igual(en.trafico[1].n, 20000)
+  igual(en.trafico[1].bytes, 8 + 20000 * 8)
+  igual(en.trafico[1].c["199:99"][1].coches, 1)
+  igual(en.trafico[1].c["0:0"][1].coches, 1)
+end)
+
+prueba("tráfico: las posiciones no esperan a que acabe la muestra, y si el tick va mal también descansa", function()
+  local entidades = {}
+  for i = 1, 4000 do entidades[i] = coche(i - 2000, 5) end
+  local a, en = conTrafico(entidades, { { x = 1, y = 1 } }, { t = "mapa", n = 0, cada = 2000, sc = 1000, tr = 1 })
+  Arnes.avanzar(a, 10500)
+  verdad(#en.tramas >= 5, "tramas: " .. #en.tramas)
+  Arnes.paso(a, 5000)
+  for _ = 1, 5 do Arnes.paso(a, 300) end
+  igual(#deTipo(en, "mapap"), 1)
+  igual(Huddle.mapa.actual.recorrido, nil)
+end)
+
+if os.getenv("HUDDLE_MEDIR") then
+  prueba("medida: coste en Lua del muestreo con 2.000 entidades", function()
+    local e = {}
+    for i = 1, 1000 do e[i] = coche(i * 7 - 3500, i * 11 % 9000 - 4000) end
+    for i = 1001, 2000 do e[i] = peaton(i * 7 - 10500, i * 11 % 9000 - 4000) end
+    local a = conTrafico(e, {})
+    local peor, total, n = 0, 0, 0
+    for _ = 1, 40 do
+      Huddle.mapa.actual.recorrido = { ocupados = {}, vehiculos = GetAllVehicles(), peatones = GetAllPeds(), total = 2000, quedan = 2000, i = 0 }
+      while Huddle.mapa.actual.recorrido do
+        local t0 = os.clock()
+        Arnes.paso(a, 1)
+        local d = (os.clock() - t0) * 1000
+        peor, total, n = math.max(peor, d), total + d, n + 1
+      end
+    end
+    io.stdout:write(string.format("      %.2f ms por muestra, %.2f ms por tick de media, %.2f el peor\n", total / 40, total / n, peor))
+  end)
+end
 
 local function avisosDe(a, f)
   local r = {}
   for _, e in ipairs(a.cliente) do if e.nombre == "huddle:aviso" and e.f == f then r[#r + 1] = e.args end end
   return r
 end
-
-prueba("capa de paso: si se cae el enlace, lo apuntado se conserva dentro de la hora y se olvida al acabarla (P7)", function()
-  local a, en = conMapa(repartir(12, function() return { x = 110, y = 60 } end))
-  recibir(a, MAPA_SI)
-  a.epoca = 1765900800 - a.reloj // 1000
-  Arnes.avanzar(a, 6000)
-  verdad(Huddle.mapa.actual.paso.cuantas > 0, "apunta")
-  TriggerEvent("huddle:enlace:estado", "cerrado")
-  a.epoca = a.epoca + 600
-  Arnes.avanzar(a, 1500)
-  verdad(Huddle.mapa.actual.paso.cuantas > 0, "dentro de la hora sigue")
-  a.epoca = a.epoca + 3600
-  Arnes.avanzar(a, 1500)
-  igual(Huddle.mapa.actual.paso.cuantas, 0, "personas")
-  igual(next(Huddle.mapa.actual.paso.celdas), nil, "celdas")
-  igual(#deTipo(en, "paso"), 0, "y no se manda")
-end)
 
 prueba("aviso del mapa: a quien ya estaba dentro le sale una vez, y con Entendido no vuelve a salir al entrar (P8)", function()
   local a, en = conStaff()

@@ -236,7 +236,40 @@ function Arnes.instalar(a)
     local j = a.jugadores[tonumber(f)]
     return j and 1000 + tonumber(f) or 0
   end
+  a.entidades = a.entidades or {}
+  local function todas(clase)
+    a.listados = (a.listados or 0) + 1
+    local r = {}
+    for e, x in pairs(a.entidades) do if x.clase == clase then r[#r + 1] = e end end
+    for f, j in pairs(a.jugadores) do
+      if j.pos and clase == "ped" then r[#r + 1] = 1000 + f end
+      if j.pos and j.pos.veh and clase == "vehiculo" then r[#r + 1] = 100000 + f end
+    end
+    table.sort(r)
+    return r
+  end
+  _G.GetAllVehicles = function() return todas("vehiculo") end
+  _G.GetAllPeds = function() return todas("ped") end
+  _G.GetEntityPopulationType = function(e)
+    a.miradas = (a.miradas or 0) + 1
+    a.miradasTick = a.miradasTick or {}
+    a.miradasTick[a.reloj] = (a.miradasTick[a.reloj] or 0) + 1
+    if a.entidades[e] then return a.entidades[e].pop or 5 end
+    return a.jugadores[e - (e >= 100000 and 100000 or 1000)].pop or 0
+  end
+  _G.IsPedAPlayer = function(e) return e >= 1000 and e < 100000 end
+  _G.GetPedInVehicleSeat = function(e, asiento)
+    local x = a.entidades[e]
+    if not x then return asiento == -1 and e - 99000 or 0 end
+    if asiento ~= -1 then return 0 end
+    return x.conductor or 900000
+  end
+  _G.GetEntityRoutingBucket = function(e)
+    local x = a.entidades[e]
+    return x and x.inst or 0
+  end
   local function deEntidad(e)
+    if a.entidades[e] then return a.entidades[e], a.entidades[e].clase == "vehiculo" end
     local coche = e >= 100000
     local j = a.jugadores[e - (coche and 100000 or 1000)]
     if not j or not j.pos then error("Tried to access invalid entity: " .. e) end
@@ -244,12 +277,18 @@ function Arnes.instalar(a)
   end
   _G.GetEntityCoords = function(e)
     a.lecturas = (a.lecturas or 0) + 1
+    if not a.entidades[e] then a.lecturasJugador = (a.lecturasJugador or 0) + 1 end
     local p = deEntidad(e)
     return { x = p.x + 0.0, y = p.y + 0.0, z = (p.z or 30) + 0.0 }
   end
   _G.GetEntityHeading = function(e) return deEntidad(e).rumbo or 0.0 end
   _G.GetEntitySpeed = function(e) return deEntidad(e).vel or 0.0 end
-  _G.GetVehiclePedIsIn = function(e) return deEntidad(e).veh and e - 1000 + 100000 or 0 end
+  _G.GetVehiclePedIsIn = function(e)
+    if a.entidades[e] then return a.entidades[e].dentro or 0 end
+    local p = deEntidad(e)
+    if p.pasajero then return p.pasajero end
+    return p.veh and e - 1000 + 100000 or 0
+  end
   _G.GetVehicleType = function(e) return deEntidad(e).veh end
   _G.GetPlayerRoutingBucket = function(f)
     local j = a.jugadores[tonumber(f)]

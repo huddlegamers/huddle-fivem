@@ -14,7 +14,7 @@ Open-source Lua server resource that connects your FiveM server to your Huddle G
 - **txAdmin restart countdown** in the community sidebar on Huddle.
 - **Staff desk (from 1.4.0).** If the community owner turns it on in Huddle, staff see live who's playing (name, number, ping, time on this session and whether they've linked their account), open each player's record and can message, warn, remove, revive or freeze them from Huddle.
 - **Sanctions (from 1.5.0).** Staff suspend from Huddle, with a reason, a duration and evidence. The resource stores the signed list and applies it on connect, even if Huddle doesn't respond.
-- **Live map (from 1.6.0).** If you turn it on, staff with permission see in Huddle where each player is while they're looking. Off by default. No position is stored.
+- **Live map (from 1.6.0).** If you turn it on, staff with permission see in Huddle where each player is while they're looking. Off by default. No position is stored. From 1.7.0, roads are drawn from the game's own traffic.
 - **Chat notices with Huddle RP.** txAdmin notices (scheduled or cancelled restart, shutdown, bans, kicks, warnings and announcements) and server joins and leaves, grouped every 2 minutes, show up in the channels you pick in your community.
 
 Huddle Gamers is a tool for your community: the resource doesn't sell advantages, doesn't show in-game ads and doesn't charge for the allowlist or queue priority, which only depend on the roles you give. Huddle+ gives nothing inside FiveM. If you charge for anything on your server, follow the Cfx.re creator rules: no selling advantages and no ads or sponsorships inside the game.
@@ -64,6 +64,16 @@ It's turned on in Huddle, not in `server.cfg`: in the server window, **Resource 
 - **Notice on join.** The first time someone joins with the desk on, the connection screen tells them what the server keeps, with a **Got it** button (20 seconds at most; then it carries on by itself). The resource remembers in its `KVP` that they saw it, by license fingerprint, and shows it again if the text changes. That mark carries the date and is deleted by itself if the person doesn't come back within a year. Say it in your server rules too.
 - **`/privacy`** (or `/privacidad`) shows that text and the link to the policy. **`/privacy delete`** (or `/privacidad borrar`) gives the player a 30-minute code to delete their record at huddlegamers.com/en/privacidad/fivem, without an account and without giving any more data. You'll get a notice for every deletion.
 
+## Linking with a number (from 1.7.0)
+
+Anyone who presses “Join” in Huddle and connects within the next five minutes sees a two-digit number on the connection screen and chooses it in Huddle, without copying the code. People with permissions on the server type it instead. There is only one try per connection; the code stays below and is all that shows if they miss, if more than two people connect at once or if nobody has pressed “Join”.
+
+Getting the number right doesn't link anything yet. The resource shows “You're about to join as {name} on Huddle Gamers” and waits: only “Yes, that's me” creates the link. With “That's not me”, on disconnecting or if it expires, nothing is linked and the code remains. The number question only shows up with one or two people connecting at once; with more, Huddle explains it and points to the code.
+
+A link made with the number gives access, the allowlist and the queue, but not staff status or ACE groups. If that person later gets permissions in the community, the resource tells them on the connection card and, if they're already playing, once in their chat: they have to confirm it's them by typing the number or with the code.
+
+**Removing a link from the game.** A player types `/huddle unlink` in the chat and the number link of their own game account is deleted, with no time limit. The server uses the license of whoever types it, so nobody can remove someone else's. Links made with the code or with Cfx.re are removed in Huddle.
+
 ## Sanctions (from 1.5.0)
 
 They come with the staff desk: you don't need to touch `server.cfg`. They're issued, shortened and lifted on Huddle, and a person always decides.
@@ -81,7 +91,7 @@ They come with the staff desk: you don't need to touch `server.cfg`. They're iss
 
 ## Live map (from 1.6.0)
 
-It's off by default and needs both things: the community owner, with two-step verification on, turning on **Live map** in Huddle, under **Allowlist and ACE roles**, and this line in `server.cfg` before `ensure huddle`:
+It's off by default and needs both things: the community owner, with two-step verification on, turning on **Live map** in Huddle, under **Allowlist and roles**, and this line in `server.cfg` before `ensure huddle`:
 
 ```cfg
 set huddle_mapa 1
@@ -92,10 +102,21 @@ It needs the staff desk on and OneSync. In Huddle, people with the **View the st
 - **What it reads.** Each player's position, heading, speed, vehicle type (car, motorbike, aircraft or boat) and instance (`routing bucket`), always from the server. `cliente.lua` isn't involved in reading it.
 - **When.** Only while someone on staff is looking: every 2 seconds up to 500 players, every 3 up to 1,000 and every 5 above that. Someone being followed, every second. With nobody looking, no position leaves the server.
 - **What it costs.** Reading is spread across ticks, 250 players at most in each. If the server is struggling (3 ticks over 100 ms within 10 seconds, or one over 250), the map rests for 30 seconds and says so in Huddle.
-- **Footfall layer.** To show where people pass without saying who or when, with the map on the resource checks every 5 seconds, only in its memory, which 25-metre cell each person is in. When the hour ends it sends Huddle only the cells that 3 or more different people went through, with no names, counts or times, and only if at least 10 people played in that hour. Then it forgets everything. Huddle adds it to the map the next day.
 - **Notice on join.** With `huddle_mapa 1`, the text also says that staff see your position on the map, so it's shown once more to people who had already seen it. Anyone already inside when the map is turned on sees it once on screen and in the chat.
 
-**To update from 1.5.0**, replace the `huddle` folder and restart the server. With an earlier version, Huddle says the map needs 1.6.0 and everything else stays the same.
+### Traced plan (from 1.7.0)
+
+With the map on, the resource draws your server's roads from the **game's traffic**, not from players or images of the game.
+
+- **What it reads.** Every 5 seconds it looks at the cars, motorbikes and pedestrians the game creates that are moving. It skips players, vehicles with someone in them (that's why it checks which vehicle each player is in, without storing or sending it), parked ones, anything created by scripts and other instances. For each one it only notes the 10-metre cell, the height and whether it's a car or a pedestrian.
+- **What it sends.** Once an hour (every 6 in saving mode), a batch with those cells and their counts, 160 KB at most, and then it forgets it. It has no names, identifiers or anything that says who was playing.
+- **What it costs.** It's spread across ticks: 500 entities at most in each and 4,000 per sample; with more, they take turns. If the server is struggling, it rests too.
+- **When it shows.** A cell appears on the plan once traffic has been seen there in **3 different hours**, and the plan changes **once a day**: what reaches 3 today is shown tomorrow. A one-off trip is never shown. Anything that doesn't reach 3 isn't shown in any way, and Huddle deletes it after 30 days at most.
+- **What can be guessed.** The game only creates traffic around players. On a server with one or two people, the plan lets staff guess the areas they always go to; never who, at what time or in what order.
+- **What to expect.** It takes time. For the first few days you only see the grid, and saving mode takes longer because each 6-hour batch counts as one. If your server removes the game's cars and pedestrians, there are no roads to draw.
+- **Starting again.** The owner can press **Delete the plan** in Huddle, in **Server zones**, below the map. That also deletes what isn't shown yet and what the resource had noted in that hour. If you remove the server from Huddle or transfer it to another community, it's deleted too.
+
+**To update from 1.5.0 or 1.6.0**, replace the `huddle` folder and restart the server; there are no new settings. With 1.6.0 the map keeps working with the grid; the footfall layer that version sent is no longer used and Huddle discards it. With an earlier version, Huddle says the map needs 1.6.0 and everything else stays the same.
 
 ## Settings in `server.cfg`
 

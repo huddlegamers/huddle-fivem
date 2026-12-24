@@ -22,18 +22,42 @@ end
 
 function Huddle.tarjetas.codigo(d, T, comunidad)
   local minutos = math.max(1, math.ceil((d.caducaMs or 600000) / 60000))
-  local cuerpo = {
+  local numero = math.type(d.numero) == "integer" and d.numero >= 10 and d.numero <= 99 and d.numero or nil
+  local cuerpo = numero and {
+    texto(T("numero_titulo"), { size = "Large", weight = "Bolder" }),
+    texto(T("numero_pasos"), { spacing = "Medium" }),
+    texto(tostring(numero), { size = "ExtraLarge", weight = "Bolder", fontType = "Monospace", horizontalAlignment = "Center", spacing = "Large" }),
+    texto(T("numero_nadie"), { spacing = "Medium" }),
+    texto(T("numero_codigo"), { weight = "Bolder", spacing = "Large", separator = true }),
+    texto(T("codigo_pasos", { comunidad = comunidad }), { isSubtle = true, spacing = "Small" }),
+    texto(d.codigo, { weight = "Bolder", fontType = "Monospace", spacing = "Small" }),
+    texto(T("codigo_caduca", { min = minutos }), { isSubtle = true, spacing = "Small" })
+  } or {
     texto(T("codigo_titulo"), { size = "Large", weight = "Bolder" }),
     texto(T("codigo_pasos", { comunidad = comunidad }), { spacing = "Medium" }),
     texto(d.codigo, { size = "ExtraLarge", weight = "Bolder", fontType = "Monospace", horizontalAlignment = "Center", spacing = "Large" }),
     texto(T("codigo_caduca", { min = minutos }), { isSubtle = true, spacing = "Medium" })
   }
+  if d.motivo == "permisos" or d.motivo == "sin_confirmar" then table.insert(cuerpo, 2, texto(T("motivo_" .. d.motivo), { weight = "Bolder", spacing = "Medium" })) end
   local acciones = { { ["type"] = "Action.Submit", title = T("codigo_comprobar"), data = { accion = "comprobar" } } }
   if d.opcional then
     cuerpo[#cuerpo + 1] = texto(T("codigo_opcional"), { isSubtle = true })
     acciones[#acciones + 1] = { ["type"] = "Action.Submit", title = T("codigo_saltar"), data = { accion = "saltar" } }
   end
   return tarjeta(cuerpo, acciones)
+end
+
+function Huddle.tarjetas.confirmar(nombre, aviso, T)
+  local cuerpo = {
+    texto(T("confirmar_titulo"), { size = "Large", weight = "Bolder" }),
+    texto(T("confirmar_nombre", { nombre = nombre }), { size = "Medium", weight = "Bolder", spacing = "Medium" }),
+    texto(T("confirmar_regla"), { spacing = "Medium" })
+  }
+  if aviso then cuerpo[#cuerpo + 1] = texto(aviso, { weight = "Bolder", spacing = "Medium" }) end
+  return tarjeta(cuerpo, {
+    { ["type"] = "Action.Submit", title = T("confirmar_si"), data = { accion = "confirmar" } },
+    { ["type"] = "Action.Submit", title = T("confirmar_no"), data = { accion = "rechazar" } }
+  })
 end
 
 function Huddle.tarjetas.cola(puesto, total, prioridad, T)

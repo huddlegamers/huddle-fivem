@@ -8,15 +8,6 @@ for i = 1, 64 do LETRA[i - 1] = ALFABETO:sub(i, i) end
 local TIPOS = { automobile = 1, trailer = 1, train = 1, bike = 2, heli = 3, plane = 3, boat = 4, submarine = 4 }
 local STAFF = 8
 local SIN_POSICION = 16
-local CELDA = 25
-local LIMITE_CELDA = 640
-local HONDO = -60
-local PERSONAS_CELDA = 3
-local PERSONAS_HORA = 10
-local CELDAS_HORA = 20000
-local CELDAS_MENSAJE = 8000
-
-Huddle.mapa.PERSONAS_HORA = PERSONAS_HORA
 
 function Huddle.mapa.base64(datos)
   local r = {}
@@ -70,47 +61,75 @@ function Huddle.mapa.cadencia(pedida, jugadores)
   return math.max(pedida, propia)
 end
 
-function Huddle.mapa.pasoNuevo()
-  return { personas = {}, cuantas = 0, celdas = {}, total = 0 }
+local CELDA_TRAFICO = 10
+local LIMITE_TRAFICO = 1600
+local ALTURA_TRAFICO = 2500
+local SEPARACION = 6
+local REGISTROS_TRAFICO = 20000
+local REGISTROS_TROZO = 1500
+local CIRCULA = { [1] = true, [3] = true, [4] = true, [5] = true }
+local RUEDAS = { automobile = true, bike = true }
+local VELOCIDAD_COCHE = 1.0
+local VELOCIDAD_PEATON = 0.5
+
+Huddle.mapa.REGISTROS_TRAFICO = REGISTROS_TRAFICO
+
+function Huddle.mapa.traficoNuevo()
+  return { n = {}, z = {}, coches = {}, peatones = {}, claves = {} }
 end
 
-function Huddle.mapa.pisar(paso, persona, p)
-  if type(persona) ~= "string" then return end
-  if not paso.personas[persona] then
-    paso.cuantas = paso.cuantas + 1
-    paso.personas[persona] = paso.cuantas
+function Huddle.mapa.sumarTrafico(trafico, x, y, z, coche)
+  local cx, cy = redondo(x // CELDA_TRAFICO), redondo(y // CELDA_TRAFICO)
+  if not cx or not cy or type(z) ~= "number" or z ~= z then return false end
+  if math.abs(cx) > LIMITE_TRAFICO or math.abs(cy) > LIMITE_TRAFICO or math.abs(z) > ALTURA_TRAFICO then return false end
+  if x == 0 and y == 0 and z == 0 then return false end
+  local base = ((cx + 2048) * 4096 + cy + 2048) * 2
+  for k = base, base + 1 do
+    local n = trafico.n[k]
+    if not n then
+      if #trafico.claves >= REGISTROS_TRAFICO then return false end
+      trafico.claves[#trafico.claves + 1] = k
+      trafico.n[k], trafico.z[k], trafico.coches[k], trafico.peatones[k] = 1, z, coche and 1 or 0, coche and 0 or 1
+      return true
+    end
+    if math.abs(trafico.z[k] / n - z) <= SEPARACION then
+      trafico.n[k], trafico.z[k] = n + 1, trafico.z[k] + z
+      local cuenta = coche and trafico.coches or trafico.peatones
+      cuenta[k] = math.min(255, cuenta[k] + 1)
+      return true
+    end
   end
-  if p.sin or p.inst ~= 0 or p.tipo == 3 or p.tipo == 4 or p.z < HONDO then return end
-  local cx, cy = p.x // CELDA, p.y // CELDA
-  if math.abs(cx) > LIMITE_CELDA or math.abs(cy) > LIMITE_CELDA then return end
-  local k = (cx + 1024) * 4096 + cy + 1024
-  local c = paso.celdas[k]
-  if c == true then return end
-  local quien = paso.personas[persona]
-  if not c then
-    if paso.total >= CELDAS_HORA then return end
-    paso.total = paso.total + 1
-    paso.celdas[k] = { quien }
-    return
-  end
-  for _, otro in ipairs(c) do
-    if otro == quien then return end
-  end
-  if #c + 1 >= PERSONAS_CELDA then paso.celdas[k] = true else c[#c + 1] = quien end
+  return false
 end
 
-function Huddle.mapa.cerrarPaso(paso)
-  local mensajes = {}
-  if paso.cuantas < PERSONAS_HORA then return mensajes end
-  local claves = {}
-  for k, c in pairs(paso.celdas) do
-    if c == true then claves[#claves + 1] = k end
+local function registro(trafico, k)
+  local celda = k // 2
+  return string.pack("<i2i2i2BB", celda // 4096 - 2048, celda % 4096 - 2048, redondo(trafico.z[k] / trafico.n[k]), trafico.coches[k], trafico.peatones[k])
+end
+
+function Huddle.mapa.trozoTrafico(trafico, desde, plano)
+  local r = {}
+  local hasta = desde + REGISTROS_TROZO - 1
+  if desde == 1 then
+    r[1] = string.pack("<BBI2I4", 2, 0, #trafico.claves, plano or 0)
+    hasta = 2
   end
-  table.sort(claves)
-  for i = 1, #claves, CELDAS_MENSAJE do
-    local r = {}
-    for j = i, math.min(i + CELDAS_MENSAJE - 1, #claves) do r[#r + 1] = string.pack("<i2i2", claves[j] // 4096 - 1024, claves[j] % 4096 - 1024) end
-    mensajes[#mensajes + 1] = Huddle.mapa.base64(table.concat(r))
-  end
-  return mensajes
+  hasta = math.min(hasta, #trafico.claves)
+  for i = desde, hasta do r[#r + 1] = registro(trafico, trafico.claves[i]) end
+  return Huddle.mapa.base64(table.concat(r)), hasta + 1
+end
+
+function Huddle.mapa.mirarVehiculo(e, ocupados)
+  if ocupados[e] or not CIRCULA[GetEntityPopulationType(e)] then return nil end
+  if GetEntitySpeed(e) < VELOCIDAD_COCHE or not RUEDAS[GetVehicleType(e)] then return nil end
+  local conductor = GetPedInVehicleSeat(e, -1)
+  if not conductor or conductor == 0 or IsPedAPlayer(conductor) or GetEntityRoutingBucket(e) ~= 0 then return nil end
+  return GetEntityCoords(e)
+end
+
+function Huddle.mapa.mirarPeaton(e)
+  if IsPedAPlayer(e) or not CIRCULA[GetEntityPopulationType(e)] or GetEntitySpeed(e) < VELOCIDAD_PEATON then return nil end
+  local dentro = GetVehiclePedIsIn(e, false)
+  if (dentro and dentro ~= 0) or GetEntityRoutingBucket(e) ~= 0 then return nil end
+  return GetEntityCoords(e)
 end
