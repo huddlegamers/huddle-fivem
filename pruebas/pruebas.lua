@@ -1167,6 +1167,81 @@ prueba("enlace: si no responde en 8 s vuelve solo a HTTPS antes de 15 s y la ent
   verdad(https >= 2, "y sigue con el latido de 10 s")
 end)
 
+local function gentes(en)
+  local r = {}
+  for _, m in ipairs(en.enviados) do
+    if m.t == "gente" then r[#r + 1] = m.n .. "/" .. m.m end
+  end
+  return r
+end
+
+local function correr(a, en, ms)
+  while ms > 0 do
+    Arnes.avanzar(a, math.min(ms, 500))
+    en.hechos = contestar(a, en, (en.hechos or 0) + 1)
+    ms = ms - 500
+  end
+end
+
+prueba("T-254 gente: al abrir y a los pocos segundos de entrar o salir alguien manda cuántos hay, sin decir quiénes", function()
+  local a, en = montarEnlace()
+  Arnes.avanzar(a, 5000)
+  igual(#gentes(en), 0, "sin enlace no manda nada")
+  abrirEnlace(a, en)
+  correr(a, en, 1100)
+  igual(table.concat(gentes(en), " "), "0/2")
+  Arnes.unir(a, 8, 8)
+  correr(a, en, 6100)
+  igual(table.concat(gentes(en), " "), "0/2 1/2")
+  Arnes.irse(a, 8)
+  correr(a, en, 6100)
+  igual(table.concat(gentes(en), " "), "0/2 1/2 0/2")
+  for _, m in ipairs(en.enviados) do
+    if m.t == "gente" then for k in pairs(m) do verdad(k == "t" or k == "n" or k == "m", "solo la cuenta") end end
+  end
+end)
+
+prueba("T-254 gente: muchos cambios seguidos se juntan en uno cada 5 s, y sin cambios repite una vez por minuto", function()
+  local a, en = montarEnlace()
+  abrirEnlace(a, en)
+  correr(a, en, 1100)
+  for i = 1, 20 do
+    a.dentro[100 + i] = { nombre = "x" .. i }
+    correr(a, en, 500)
+  end
+  correr(a, en, 5100)
+  local g = gentes(en)
+  verdad(#g <= 5, "como mucho uno cada 5 s: " .. #g)
+  igual(g[#g], "20/2")
+  local antes = #g
+  correr(a, en, 50000)
+  igual(#gentes(en), antes, "nada nuevo que decir")
+  correr(a, en, 11000)
+  igual(#gentes(en), antes + 1, "el repaso de cada minuto")
+end)
+
+prueba("T-254 gente: en ahorro espera un minuto, y con freno se calla y luego lo repite", function()
+  local a, en = montarEnlace()
+  abrirEnlace(a, en)
+  correr(a, en, 1100)
+  Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "modo", m = "ahorro", lote = 300000, refresco = 600000 }))
+  a.dentro[8] = { nombre = "x" }
+  correr(a, en, 50000)
+  igual(#gentes(en), 1)
+  correr(a, en, 11000)
+  igual(gentes(en)[2], "1/2")
+  correr(a, en, 200000)
+  igual(#gentes(en), 2, "en ahorro no repasa cada minuto")
+  Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "modo", m = "normal", lote = 60000, refresco = 120000 }))
+  correr(a, en, 1100)
+  local antes = #gentes(en)
+  Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "espera", s = 30 }))
+  correr(a, en, 29000)
+  igual(#gentes(en), antes)
+  correr(a, en, 3000)
+  igual(#gentes(en), antes + 1, "lo que no se atendió se repite")
+end)
+
 prueba("enlace: el modo ahorro de Huddle alarga el latido a 5 min", function()
   local a, en = montarEnlace()
   abrirEnlace(a, en)
@@ -1941,7 +2016,7 @@ prueba("sanciones: por HTTPS la lista llega con la clave y la sal, y solo se pid
   Huddle.estado.staff.sanciones = true
   Arnes.avanzar(a, 602000)
   igual(#pedidas, 1)
-  igual(pedidas[1].version, "1.8.0")
+  igual(pedidas[1].version, "1.8.1")
   igual(pedidas[1].sanciones.z, "Europe/Madrid")
   igual(Huddle.estado.san.v, 4)
   verdad(Huddle.estado.san.ix.porId["S-AAAAAA"])

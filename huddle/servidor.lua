@@ -5,7 +5,7 @@ local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
 local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
-local VERSION = "1.8.0"
+local VERSION = "1.8.1"
 local KVP_STAFF = "huddle:staff"
 local KVP_SAL = "huddle:sal"
 local KVP_AVISO = "huddle:av:"
@@ -43,6 +43,8 @@ local COLA_REPASO_MS = 2000
 local ENTRADAS_POR_LOTE = 32
 local AVISOS_POR_LOTE = 8
 local AVISOS_EN_ESPERA = 16
+local GENTE_CADA_MS = 5000
+local GENTE_REPASO_MS = 60000
 local MOVIMIENTOS_MS = 120000
 local MOVIMIENTOS_MAXIMOS = 128
 local LARGO_TEXTO = 300
@@ -115,6 +117,7 @@ local estado = {
   ordenesVistas = {},
   staff = { panel = false, ordenes = false, sanciones = false, nombre = nil, sal = nil, mirando = false, cada = 2000, una = false, ultimo = -LISTA_COMPLETA_MS, completa = -LISTA_COMPLETA_MS, enviados = {}, refs = {}, porEnviar = {}, enviando = nil, esperaHasta = 0, borrar = {}, n = 0 },
   congelados = {},
+  gente = { n = nil, m = nil, en = -GENTE_REPASO_MS },
   huellas = {},
   san = { v = 0, ix = Huddle.sanciones.nueva(), sal = nil, ko = nil, listo = false, partes = nil, revisar = nil, revisarEn = 0, trabajo = 0, malaEn = nil, cola = {}, colaEn = nil, colaN = 0, equipo = {}, limpieza = 0 }
 }
@@ -588,6 +591,18 @@ local function mandarCola()
   if s.colaEn and ahora - s.colaEn < COLA_REENVIO_MS then return end
   s.colaEn = ahora
   enviarCrudo({ t = "cola", m = tandaCola() })
+end
+
+local function mandarGente()
+  local g = estado.gente
+  local ahora = GetGameTimer()
+  if not estado.enlace.listo or ahora < estado.frenoHasta then return end
+  local n, m = GetNumPlayerIndices(), GetConvarInt("sv_maxclients", 48)
+  local lento = estado.enlace.lote > GENTE_REPASO_MS
+  local espera = (n ~= g.n or m ~= g.m) and (lento and GENTE_REPASO_MS or GENTE_CADA_MS) or math.max(GENTE_REPASO_MS, estado.enlace.lote)
+  if ahora - g.en < espera then return end
+  g.n, g.m, g.en = n, m, ahora
+  enviarCrudo({ t = "gente", n = n, m = m })
 end
 
 local function textoSancion(e)
@@ -1231,6 +1246,7 @@ local function recibirEnlace(texto)
   elseif m.t == "espera" then
     local s = math.tointeger(m.s)
     if s and s > 0 then estado.frenoHasta = GetGameTimer() + math.min(s, 60) * 1000 end
+    estado.gente.n = nil
   elseif m.t == "modo" then
     local lote, refresco = math.tointeger(m.lote), math.tointeger(m.refresco)
     if lote and lote >= 10000 and lote <= 3600000 then estado.enlace.lote = lote end
@@ -1299,6 +1315,8 @@ AddEventHandler("huddle:enlace:estado", delEnlace(function(que)
     estado.enlace.firma = nil
     estado.latidoYa = true
     estado.san.colaEn = nil
+    estado.gente.n = nil
+    estado.gente.en = -GENTE_REPASO_MS
   elseif que == "cerrado" or que == "sin_ws" then
     estado.enlace.listo = false
     estado.staff.mirando = false
@@ -1915,6 +1933,7 @@ CreateThread(function()
     revisarConectados()
     limpiarHuellas()
     mandarCola()
+    mandarGente()
     Wait(1000)
   end
 end)
