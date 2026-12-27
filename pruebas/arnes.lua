@@ -182,7 +182,56 @@ function Arnes.instalar(a)
   _G.GetCurrentResourceName = function() return "huddle" end
   _G.GetConvar = function(k, d) return a.convars[k] or d end
   _G.GetConvarInt = function(k, d) return math.tointeger(tonumber(a.convars[k])) or d end
-  _G.GetResourceState = function(nombre) return a.estados[nombre] or "missing" end
+  _G.GetResourceState = function(nombre)
+    if a.recursos and a.recursos[nombre] then return a.recursos[nombre].estado end
+    return a.estados[nombre] or "missing"
+  end
+  local vistosPorIndice = {}
+  _G.GetNumResources = function()
+    vistosPorIndice = {}
+    for n in pairs(a.recursos or {}) do vistosPorIndice[#vistosPorIndice + 1] = n end
+    return #vistosPorIndice
+  end
+  _G.GetResourceByFindIndex = function(i) return vistosPorIndice[i + 1] end
+  local function meta(nombre, clave)
+    local r = a.recursos and a.recursos[nombre]
+    local v = r and r[clave]
+    return type(v) == "table" and v or v ~= nil and { v } or {}
+  end
+  _G.GetNumResourceMetadata = function(nombre, clave) return #meta(nombre, clave) end
+  _G.GetResourceMetadata = function(nombre, clave, i) return meta(nombre, clave)[i + 1] end
+  local function detener(nombre)
+    local r = a.recursos[nombre]
+    if r.estado == "stopped" then return true end
+    if r.noPara then return false end
+    r.estado = "stopped"
+    a.movidos[#a.movidos + 1] = "para " .. nombre
+    for otro, x in pairs(a.recursos) do
+      for _, de in ipairs(meta(otro, "dependency")) do
+        if de == nombre and x.estado ~= "stopped" then detener(otro) end
+      end
+    end
+    return true
+  end
+  local function poner(nombre)
+    local r = a.recursos[nombre]
+    if r.estado == "started" or r.estado == "starting" then return true end
+    for _, de in ipairs(meta(nombre, "dependency")) do
+      if not a.recursos[de] or not poner(de) then return false end
+    end
+    if r.noArranca or r.noVuelve and r.vueltas then return false end
+    r.vueltas = true
+    r.estado = r.construye and "starting" or "started"
+    a.movidos[#a.movidos + 1] = "arranca " .. nombre
+    return true
+  end
+  a.movidos = {}
+  local fijos = { spawnmanager = true, mapmanager = true, baseevents = true, chat = true, sessionmanager = true, monitor = true, huddle = true }
+  _G.StopResource = function(nombre)
+    if fijos[nombre] or not a.recursos[nombre] then return false end
+    return detener(nombre)
+  end
+  _G.StartResource = function(nombre) return a.recursos[nombre] ~= nil and poner(nombre) end
   _G.SetResourceKvp = function(k, v) a.kvp[k] = v end
   _G.GetResourceKvpString = function(k) return a.kvp[k] end
   _G.DeleteResourceKvp = function(k) a.kvp[k] = nil end
@@ -310,8 +359,11 @@ function Arnes.instalar(a)
   end
   _G.LoadResourceFile = function(_, nombre) return a.ficheros[nombre] end
   _G.SaveResourceFile = function(_, nombre, datos) a.ficheros[nombre] = datos return true end
-  _G.IsPrincipalAceAllowed = function() return not a.sinAce end
-  _G.ExecuteCommand = function(orden) a.ordenes[#a.ordenes + 1] = orden end
+  _G.IsPrincipalAceAllowed = function(_, ace) return not a.sinAce and not (a.faltanAces and a.faltanAces[ace]) end
+  _G.ExecuteCommand = function(orden)
+    a.ordenes[#a.ordenes + 1] = orden
+    if orden == "refresh" and a.alRefrescar then a.alRefrescar() end
+  end
   _G.print = function(...)
     local partes = {}
     for i = 1, select("#", ...) do partes[#partes + 1] = tostring(select(i, ...)) end

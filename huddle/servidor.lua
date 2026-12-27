@@ -5,7 +5,7 @@ local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
 local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
-local VERSION = "1.10.0"
+local VERSION = "1.11.0"
 local KVP_STAFF = "huddle:staff"
 local KVP_SAL = "huddle:sal"
 local KVP_AVISO = "huddle:av:"
@@ -49,6 +49,7 @@ local MOVIMIENTOS_MS = 120000
 local MOVIMIENTOS_MAXIMOS = 128
 local LARGO_TEXTO = 300
 local LARGO_NOMBRE = 48
+local PREGUNTAS_SEGUIDAS_MS = 5000
 
 local idioma = GetConvar("huddle_idioma", "es") == "en" and "en" or "es"
 local T = Huddle.textos(idioma)
@@ -121,6 +122,8 @@ local estado = {
   abiertos = {},
   conectando = {},
   preparado = nil,
+  preguntado = nil,
+  poniendo = nil,
   cerrando = nil,
   contacto = false,
   vuelta = nil,
@@ -1060,6 +1063,14 @@ local function rondaStaff()
   end
 end
 
+local function poniendoVersion()
+  local ahora = GetGameTimer()
+  return estado.preparado ~= nil and ahora - estado.preparado.en < Huddle.relevo.cierreMs or estado.poniendo ~= nil and ahora - estado.poniendo < PREGUNTAS_SEGUIDAS_MS
+end
+
+local consola = Huddle.consola.nueva({ T = T, recurso = RECURSO, enviar = enviarCrudo, actualizando = poniendoVersion })
+Huddle.consola.actual = consola
+
 local function recibirStaff(m)
   local s = estado.staff
   if m.t == "clave" then
@@ -1082,6 +1093,7 @@ local function recibirStaff(m)
     s.panel = m.panel == true
     s.ordenes = m.ordenes == true
     s.sanciones = m.sanciones == true
+    consola.fijar(m.consola == true)
     if type(m.nombre) == "string" and m.nombre ~= "" then s.nombre = Huddle.staff.nombre(m.nombre) end
     guardarStaff()
     if s.panel and not antes then encolarTodos() end
@@ -1228,8 +1240,14 @@ local function atenderOrden(o)
     resultado, motivo = "rechazada", "sin_clave"
   end
   local detalle, ref = nil, nil
+  local function responder(como, motivoFinal)
+    TriggerEvent("huddle:enlace:enviar", json.encode({ t = "resultado", id = o.id, estado = como, detalle = motivoFinal, r = como == "hecho" and ref or nil }))
+  end
   if resultado == "valida" then
-    if ORDENES_STAFF[o.tipo] then
+    if Huddle.consola.ORDENES[o.tipo] then
+      consola.atender(o, responder)
+      return
+    elseif ORDENES_STAFF[o.tipo] then
       local f = math.tointeger(o.f)
       local r = f and estado.staff.refs[f]
       ref = r and r.r or nil
@@ -1246,7 +1264,7 @@ local function atenderOrden(o)
   else
     print(T("orden_rechazada", { tipo = type(o.tipo) == "string" and o.tipo:sub(1, 32) or "?", motivo = motivo or resultado }))
   end
-  TriggerEvent("huddle:enlace:enviar", json.encode({ t = "resultado", id = o.id, estado = resultado, detalle = detalle, r = resultado == "hecho" and ref or nil }))
+  responder(resultado, detalle)
 end
 
 local function recibirEnlace(texto)
@@ -1274,7 +1292,7 @@ local function recibirEnlace(texto)
     atenderOrden(m.o)
   elseif m.t == "actualiza" then
     TriggerEvent("huddle:actualizador:mira")
-  elseif not Huddle.mapa.recibir(m) then
+  elseif not consola.recibir(m) and not Huddle.mapa.recibir(m) then
     recibirStaff(m)
   end
 end
@@ -1341,6 +1359,7 @@ AddEventHandler("huddle:enlace:estado", delEnlace(function(que)
     estado.gente.en = -GENTE_REPASO_MS
   elseif que == "cerrado" or que == "sin_ws" then
     estado.enlace.listo = false
+    consola.soltar()
     estado.staff.mirando = false
     estado.staff.enviados = {}
     if estado.staff.enviando then
@@ -1862,6 +1881,8 @@ end
 
 AddEventHandler("huddle:actualizador:pregunta", delActualizador(function(n)
   local ahora = GetGameTimer()
+  if estado.preguntado and ahora - estado.preguntado < PREGUNTAS_SEGUIDAS_MS then estado.poniendo = ahora end
+  estado.preguntado = ahora
   local conectando = 0
   for _ in pairs(estado.conectando) do conectando = conectando + 1 end
   for _, t in pairs(estado.enCamino) do
@@ -1877,7 +1898,7 @@ AddEventHandler("huddle:actualizador:pregunta", delActualizador(function(n)
     contacto = estado.contacto,
     conectando = conectando,
     cola = cola:total(),
-    envio = estado.enEnvio ~= nil or estado.staff.enviando ~= nil or #estado.avisos > 0 or (mapa ~= nil and mapa.envio ~= nil),
+    envio = consola.ocupado or estado.enEnvio ~= nil or estado.staff.enviando ~= nil or #estado.avisos > 0 or (mapa ~= nil and mapa.envio ~= nil),
     reinicio = reinicioRestante()
   }))
 end))
@@ -2092,6 +2113,7 @@ CreateThread(function()
     limpiarHuellas()
     mandarCola()
     mandarGente()
+    consola.ronda()
     estado.vuelta = GetGameTimer()
     Wait(1000)
   end

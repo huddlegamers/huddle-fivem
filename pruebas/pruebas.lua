@@ -2036,7 +2036,7 @@ prueba("sanciones: por HTTPS la lista llega con la clave y la sal, y solo se pid
   Huddle.estado.staff.sanciones = true
   Arnes.avanzar(a, 602000)
   igual(#pedidas, 1)
-  igual(pedidas[1].version, "1.10.0")
+  igual(pedidas[1].version, "1.11.0")
   igual(pedidas[1].sanciones.z, "Europe/Madrid")
   igual(Huddle.estado.san.v, 4)
   verdad(Huddle.estado.san.ix.porId["S-AAAAAA"])
@@ -2650,7 +2650,7 @@ prueba("T-256: los comodines cargan todas las piezas y el orden dentro de cada u
   local normal = Arnes.resolver(RAIZ)
   local vistos, esperados = {}, {}
   for _, x in ipairs(normal) do vistos[x] = true end
-  for _, x in ipairs({ "alertas", "cola", "lista", "mapa", "ordenes", "relevo", "sanciones", "sha256", "staff", "tarjetas", "textos" }) do esperados[#esperados + 1] = "nucleo/" .. x .. ".lua" end
+  for _, x in ipairs({ "alertas", "cola", "consola", "lista", "mapa", "ordenes", "relevo", "sanciones", "sha256", "staff", "tarjetas", "textos" }) do esperados[#esperados + 1] = "nucleo/" .. x .. ".lua" end
   for _, x in ipairs({ "esx", "ninguno", "qbcore", "qbox", "revivir" }) do esperados[#esperados + 1] = "adaptadores/" .. x .. ".lua" end
   for _, x in ipairs(esperados) do verdad(vistos[x], x) end
   igual(normal[#normal - 2], "servidor.lua")
@@ -3363,6 +3363,532 @@ prueba("aviso de las alertas en inglés: cabe en una línea del juego y dice lo 
   local T = Huddle.textos("en")
   verdad(#T("aviso_alertas_dentro") <= 99, #T("aviso_alertas_dentro"))
   verdad(T("aviso_alertas"):find("for 7 days (8 at most)", 1, true) and T("aviso_alertas_dentro"):find("8 at most", 1, true))
+end)
+
+local RECURSOS = { t = "permisos", panel = true, ordenes = true, sanciones = false, consola = true, nombre = "Bahía Cobalto" }
+local LETRAS = "abcdefghijklmnopqrstuvwxyz"
+
+local function servidorDeRecursos()
+  return {
+    huddle = { estado = "started", version = "1.11.0", author = "Huddle Gamers", description = "Conecta el servidor con tu comunidad" },
+    huddle_actualizador = { estado = "started" },
+    monitor = { estado = "started", version = "8.0.1", author = "Cfx.re", description = "txAdmin" },
+    chat = { estado = "started" },
+    _cfx_internal = { estado = "started" },
+    oxmysql = { estado = "started", version = "2.11.2", author = "Overextended", description = "Base de datos", provide = "mysql-async" },
+    es_extended = { estado = "started", dependency = { "/server:5181", "oxmysql" } },
+    ox_lib = { estado = "started" },
+    cobalto_base = { estado = "started" },
+    cobalto_tiendas = { estado = "started", version = "1.4.0", author = "Equipo Cobalto", description = "Tiendas y precios", dependency = "cobalto_base" },
+    cobalto_caja = { estado = "started", dependency = { "cobalto_tiendas" } },
+    cobalto_eventos = { estado = "stopped", version = "0.3.1" },
+    ["nombre raro;"] = { estado = "started" }
+  }
+end
+
+local function conRecursos(convars)
+  local a, en = conStaff()
+  a.recursos = servidorDeRecursos()
+  a.recursos.es_extended.dependency = { "/server:5181", "mysql-async" }
+  a.convars.huddle_consola = "1"
+  a.convars.huddle_consola_protegidos = "ES_extended"
+  for k, v in pairs(convars or {}) do a.convars[k] = v or nil end
+  recibir(a, RECURSOS)
+  a.siguiente = 0
+  return a, en
+end
+
+local function mandar(a, en, tipo, d, ms)
+  a.siguiente = a.siguiente + 1
+  local id = string.format("%016x", 0xabc000 + a.siguiente)
+  local ahora = (a.epoca + a.reloj // 1000) * 1000
+  local o = { id = id, tipo = tipo, d = Arnes.json.encode(d or { por = "Rafa" }), e = ahora, c = ahora + 30000 }
+  if o.d == "[]" then o.d = "{}" end
+  o.firma = Huddle.hmac(VECTOR.hc, Huddle.ordenes.texto("AbCdEfGhIjKl", o))
+  recibir(a, { t = "orden", o = o })
+  Arnes.avanzar(a, ms or 12000)
+  for _, m in ipairs(deTipo(en, "resultado")) do
+    if m.id == id then return m.estado, m.detalle, id end
+  end
+  return nil, nil, id
+end
+
+local function abrirRecursos(convars)
+  local a, en = conRecursos(convars)
+  recibir(a, { t = "recmira" })
+  igual((mandar(a, en, "recursos")), "hecho")
+  return a, en
+end
+
+local function listados(en, id)
+  local r = {}
+  for _, m in ipairs(deTipo(en, "recs")) do
+    if not id or m.id == id then for _, x in ipairs(m.r or {}) do r[x[1]] = x end end
+  end
+  return r
+end
+
+prueba("FX10: sin nadie en Recursos no sale ni un mensaje, ni con cambios en el servidor", function()
+  local a, en = conRecursos()
+  Arnes.avanzar(a, 30000)
+  a.recursos.ox_lib.estado = "stopped"
+  Arnes.avanzar(a, 60000)
+  igual(#deTipo(en, "consola") + #deTipo(en, "recs") + #deTipo(en, "recd"), 0)
+end)
+
+prueba("FX10: un recurso borrado sale de la lista aunque se mande otra orden antes del repaso", function()
+  local a, en = abrirRecursos()
+  verdad(listados(en).ox_lib ~= nil)
+  local otro = nil
+  for n, x in pairs(listados(en)) do
+    if x[3] == 0 and n ~= "ox_lib" and a.recursos[n].estado == "started" then otro = n end
+  end
+  verdad(otro ~= nil)
+  a.recursos.ox_lib = nil
+  local estado, detalle = mandar(a, en, "arrancar", { r = otro })
+  igual(estado .. " " .. tostring(detalle), "rechazada ya_marcha")
+  Arnes.avanzar(a, 12000)
+  local quitados = {}
+  for _, m in ipairs(deTipo(en, "recd")) do for _, n in ipairs(m.x or {}) do quitados[#quitados + 1] = n end end
+  igual(table.concat(quitados, ","), "ox_lib", "una vez y solo ese")
+end)
+
+prueba("FX10: con la pestaña abierta dice qué llaves faltan, lo repite si cambian y calla al cerrarla", function()
+  local a, en = conRecursos({ huddle_consola = "0" })
+  a.faltanAces = { ["command.stop"] = true, ["command.refresh"] = true }
+  recibir(a, { t = "recmira" })
+  local v = deTipo(en, "consola")
+  igual(#v, 1)
+  igual(v[1].on, false)
+  igual(table.concat(v[1].f, ","), "stop,refresh")
+  igual(v[1].act, false)
+  Arnes.avanzar(a, 20000)
+  igual(#deTipo(en, "consola"), 1, "sin cambios no repite")
+  a.convars.huddle_consola = "1"
+  a.faltanAces = nil
+  Arnes.avanzar(a, 7000)
+  v = deTipo(en, "consola")
+  igual(#v, 2)
+  igual(v[2].on, true)
+  igual(v[2].f, nil)
+  recibir(a, { t = "recdeja" })
+  a.convars.huddle_consola = "0"
+  Arnes.avanzar(a, 20000)
+  igual(#deTipo(en, "consola"), 2)
+end)
+
+prueba("FX10: la lista trae estado, versión, autor, descripción y candados, sin el recurso interno", function()
+  local a, en = abrirRecursos()
+  local x = listados(en)
+  igual(x._cfx_internal, nil)
+  igual(table.concat(x.cobalto_tiendas, "|"), "cobalto_tiendas|1|0||cobalto_caja|1|1.4.0|Equipo Cobalto|Tiendas y precios")
+  igual(x.cobalto_eventos[2], 0)
+  for _, n in ipairs({ "huddle", "huddle_actualizador", "monitor", "chat" }) do igual(x[n][3], 1, n) end
+  igual(x.es_extended[3], 2, "de server.cfg, sin mirar mayúsculas")
+  igual(x.oxmysql[3], 3, "lo necesita uno protegido, por su otro nombre")
+  igual(x.oxmysql[4], "es_extended")
+  igual(x["nombre raro;"][3], 4)
+  igual(x.cobalto_base[5], "cobalto_tiendas,cobalto_caja")
+end)
+
+prueba("FX10: con 300 recursos salen 4 mensajes de menos de 64 KB y se cede el paso", function()
+  local a, en = conRecursos()
+  for i = 1, 300 do a.recursos["recurso_" .. i] = { estado = "started", version = "1.0.0", author = string.rep("ñ", 60), description = string.rep("ñ", 300) } end
+  recibir(a, { t = "recmira" })
+  local estado, _, id = mandar(a, en, "recursos")
+  igual(estado, "hecho")
+  local m = deTipo(en, "recs")
+  igual(#m, 4)
+  igual(m[1].de, 4)
+  igual(m[1].tot, 312)
+  for _, x in ipairs(m) do
+    igual(x.id, id)
+    verdad(#Arnes.json.encode(x) < 65536, "pesa " .. #Arnes.json.encode(x))
+  end
+  local tarda = os.clock()
+  for _ = 1, 20 do Arnes.avanzar(a, 5000) end
+  io.write(string.format("      312 recursos: %.2f ms por repaso\n", (os.clock() - tarda) * 1000 / 20))
+  igual(#deTipo(en, "recd"), 0, "sin cambios no manda nada")
+end)
+
+prueba("FX10: arrancar, parar y reiniciar dicen lo que ha pasado, con los que dependen de él", function()
+  local a, en = abrirRecursos()
+  local e, d = mandar(a, en, "arrancar", { r = "cobalto_eventos", por = "Rafa" })
+  igual(e, "hecho") igual(d, "marcha")
+  e, d = mandar(a, en, "arrancar", { r = "cobalto_eventos" })
+  igual(e, "rechazada") igual(d, "ya_marcha")
+  a.movidos = {}
+  e, d = mandar(a, en, "reiniciar", { r = "cobalto_base", por = "Rafa" })
+  igual(e, "hecho") igual(d, "marcha:cobalto_tiendas,cobalto_caja")
+  igual(a.recursos.cobalto_caja.estado, "started", "vuelven los que dependen")
+  igual(#a.movidos, 6)
+  e, d = mandar(a, en, "parar", { r = "cobalto_base", por = "Rafa" })
+  igual(e, "hecho") igual(d, "parado:cobalto_tiendas,cobalto_caja")
+  local cambios = deTipo(en, "recd")
+  local ultimo = cambios[#cambios].r
+  igual(#ultimo, 3)
+  igual(ultimo[1][1], "cobalto_base") igual(ultimo[1][2], 0)
+  e, d = mandar(a, en, "parar", { r = "cobalto_base" })
+  igual(d, "ya_parado")
+  local linea = false
+  for _, l in ipairs(a.impresos) do if l == "[huddle] Rafa · parar recurso · cobalto_base" then linea = true end end
+  verdad(linea, "línea en la consola")
+  igual(#a.ordenes, 0, "nada pasa por la consola")
+end)
+
+prueba("FX10: no arranca, no para, no vuelve o vuelve sin los demás: nunca un hecho sin comprobar", function()
+  local a, en = abrirRecursos()
+  a.recursos.cobalto_eventos.noArranca = true
+  local e, d = mandar(a, en, "arrancar", { r = "cobalto_eventos" })
+  igual(e, "fallo") igual(d, "no_arranca")
+  a.recursos.ox_lib.noPara = true
+  e, d = mandar(a, en, "parar", { r = "ox_lib" })
+  igual(e, "fallo") igual(d, "no_para")
+  a.recursos.cobalto_caja.noArranca = true
+  e, d = mandar(a, en, "reiniciar", { r = "cobalto_tiendas" })
+  igual(e, "fallo") igual(d, "sin_dependientes:cobalto_caja")
+  a.recursos.cobalto_tiendas.noArranca = true
+  e, d = mandar(a, en, "reiniciar", { r = "cobalto_tiendas" })
+  igual(e, "fallo") igual(d, "no_vuelve")
+  a.recursos.cobalto_eventos = { estado = "stopped", construye = true }
+  e, d = mandar(a, en, "arrancar", { r = "cobalto_eventos" })
+  igual(e, "hecho") igual(d, "arrancando")
+end)
+
+prueba("FX10: un recurso que arranca y se para enseguida no sale como arrancado", function()
+  local a, en = abrirRecursos()
+  local antes = _G.StartResource
+  _G.StartResource = function(n)
+    local r = antes(n)
+    CreateThread(function()
+      Wait(300)
+      a.recursos[n].estado = "stopped"
+    end)
+    return r
+  end
+  local e, d = mandar(a, en, "arrancar", { r = "cobalto_eventos" })
+  igual(e, "fallo") igual(d, "no_arranca")
+end)
+
+prueba("FX10: al parar nombra solo los que han caído de verdad, y dice aparte los que no estaban avisados", function()
+  local a, en = abrirRecursos()
+  a.recursos.cobalto_caja.noPara = true
+  local e, d = mandar(a, en, "parar", { r = "cobalto_base" })
+  igual(e, "hecho") igual(d, "parado:cobalto_tiendas", "la caja sigue en marcha")
+  igual(a.recursos.cobalto_caja.estado, "started")
+  a, en = abrirRecursos()
+  a.recursos.cobalto_tiendas.noPara = true
+  e, d = mandar(a, en, "parar", { r = "cobalto_base" })
+  igual(e, "hecho") igual(d, "parado", "no ha caído ninguno")
+  a, en = abrirRecursos()
+  local antes = _G.StopResource
+  _G.StopResource = function(n)
+    local r = antes(n)
+    a.recursos.ox_lib.estado = "stopped"
+    CreateThread(function()
+      Wait(50)
+      a.recursos["nombre raro;"].estado = "stopped"
+    end)
+    return r
+  end
+  e, d = mandar(a, en, "parar", { r = "cobalto_tiendas" })
+  igual(e, "hecho") igual(d, "parado:cobalto_caja;nombre_raro_,ox_lib")
+end)
+
+prueba("FX10: al reiniciar levanta también los que han caído sin avisar, y no nombra a los que no se han movido", function()
+  local a, en = abrirRecursos()
+  a.recursos.cobalto_caja.noPara = true
+  local antes = _G.StopResource
+  _G.StopResource = function(n)
+    local r = antes(n)
+    a.recursos.ox_lib.estado = "stopped"
+    return r
+  end
+  local e, d = mandar(a, en, "reiniciar", { r = "cobalto_base" })
+  igual(e, "hecho") igual(d, "marcha:cobalto_tiendas;ox_lib")
+  igual(a.recursos.ox_lib.estado, "started")
+  a.recursos.ox_lib.noArranca = true
+  e, d = mandar(a, en, "reiniciar", { r = "cobalto_base" })
+  igual(e, "fallo") igual(d, "sin_dependientes:ox_lib")
+end)
+
+prueba("FX10: si se vuelve a poner en marcha enseguida, no dice que se ha parado; y los nombres largos caben", function()
+  local a, en = abrirRecursos()
+  local antes = _G.StopResource
+  _G.StopResource = function(n)
+    local r = antes(n)
+    CreateThread(function()
+      Wait(50)
+      a.recursos[n].estado = "started"
+    end)
+    return r
+  end
+  local e, d = mandar(a, en, "parar", { r = "ox_lib" })
+  igual(e, "fallo") igual(d, "no_para")
+  _G.StopResource = antes
+  a, en = conRecursos()
+  local largos = {}
+  for i = 1, 6 do
+    largos[i] = string.rep("n", 62) .. "_" .. i
+    a.recursos[largos[i]] = { estado = "started", dependency = i <= 3 and "ox_lib" or nil }
+  end
+  recibir(a, { t = "recmira" })
+  mandar(a, en, "recursos")
+  antes = _G.StopResource
+  _G.StopResource = function(n)
+    for i = 4, 6 do a.recursos[largos[i]].estado = "stopped" end
+    return antes(n)
+  end
+  e, d = mandar(a, en, "parar", { r = "ox_lib" })
+  igual(e, "hecho")
+  igual(d, "parado:" .. largos[1] .. ";" .. largos[4])
+  verdad(#d <= 200, #d)
+end)
+
+prueba("PS-07: un nombre de huddle_consola_protegidos vale también si otro recurso lo ofrece con provide", function()
+  local a, en = abrirRecursos({ huddle_consola_protegidos = "MySQL-Async" })
+  igual(listados(en).oxmysql[3], 2, "candado de server.cfg")
+  igual(listados(en).es_extended[3], 0, "el que depende de él no se protege")
+  a.movidos = {}
+  for _, tipo in ipairs({ "parar", "reiniciar" }) do
+    local e, d = mandar(a, en, tipo, { r = "oxmysql", conf = true }, 200)
+    igual(e, "rechazada") igual(d, "protegido")
+  end
+  a.recursos.otro_mysql = { estado = "started", provide = { "ghmattimysql", "MYSQL-async" }, dependency = "ox_lib" }
+  recibir(a, { t = "recmira" })
+  local _, _, id = mandar(a, en, "recursos")
+  local x = listados(en, id)
+  igual(x.otro_mysql[3], 2, "si lo ofrecen dos, los dos")
+  igual(x.oxmysql[3], 2)
+  igual(x.ox_lib[3], 3) igual(x.ox_lib[4], "otro_mysql")
+  igual(#a.movidos, 0)
+  a.convars.huddle_consola_protegidos = ""
+  Arnes.avanzar(a, 7000)
+  local v = deTipo(en, "recd")
+  igual(v[#v].r[1][1], "otro_mysql", "al cambiar la convar cambian los candados")
+end)
+
+local function conCadena(n)
+  local a, en = conRecursos()
+  a.recursos = { huddle = { estado = "started" } }
+  for i = 1, n - 1 do a.recursos[string.format("eslabon_%04d", i)] = { estado = "started", dependency = i > 1 and string.format("eslabon_%04d", i - 1) or nil } end
+  recibir(a, { t = "recmira" })
+  return a, en
+end
+
+local function medirTurnos(fn)
+  local espera, peor, veces, desde = _G.Wait, 0, 0, {}
+  _G.Wait = function(ms)
+    local hilo = coroutine.running()
+    if desde[hilo] then peor = math.max(peor, os.clock() - desde[hilo]) end
+    if ms == 0 then veces = veces + 1 end
+    espera(ms)
+    desde[hilo] = os.clock()
+  end
+  collectgarbage()
+  collectgarbage("stop")
+  fn()
+  collectgarbage("restart")
+  _G.Wait = espera
+  return peor * 1000, veces
+end
+
+prueba("FX10: 2000 recursos en cadena: la lista y cada repaso se reparten entre ticks", function()
+  local a, en = conCadena(2000)
+  local estado
+  local peor, veces = medirTurnos(function() estado = mandar(a, en, "recursos", nil, 25000) end)
+  igual(estado, "hecho", "antes de los 30 s que espera la web")
+  igual(#deTipo(en, "recs"), 20)
+  igual(listados(en).eslabon_0001[6], 1998)
+  verdad(veces > 40, "cede " .. veces)
+  verdad(peor < 100, "un turno de " .. peor)
+  io.write(string.format("      lista: %d turnos, el peor de %.1f ms\n", veces, peor))
+  local quieto = os.clock()
+  for _ = 1, 10 do Arnes.avanzar(a, 5000) end
+  io.write(string.format("      repaso sin cambios: %.2f ms\n", (os.clock() - quieto) * 100))
+  igual(#deTipo(en, "recd"), 0)
+  a.recursos.eslabon_1999.estado = "stopped"
+  peor, veces = medirTurnos(function() Arnes.avanzar(a, 15000) end)
+  verdad(veces > 20, "cede " .. veces)
+  verdad(peor < 100, "un turno de " .. peor)
+  io.write(string.format("      repaso con cambios: %d turnos, el peor de %.1f ms\n", veces, peor))
+  local cambiados = 0
+  for _, m in ipairs(deTipo(en, "recd")) do cambiados = cambiados + #m.r end
+  igual(cambiados, 1999)
+end)
+
+prueba("FX10: un repaso a medias se abandona si se cierra la pestaña o llega una orden, sin perder el cambio", function()
+  local a, en = conCadena(1500)
+  mandar(a, en, "recursos", nil, 20000)
+  Arnes.avanzar(a, 5000)
+  a.recursos.eslabon_1499.estado = "stopped"
+  Arnes.avanzar(a, 1000)
+  while not Huddle.consola.actual.turno do Arnes.avanzar(a, 50) end
+  recibir(a, { t = "recdeja" })
+  Arnes.avanzar(a, 20000)
+  igual(#deTipo(en, "recd"), 0, "cerrada la pestaña no sale nada")
+  recibir(a, { t = "recmira" })
+  while not Huddle.consola.actual.turno do Arnes.avanzar(a, 50) end
+  igual((mandar(a, en, "arrancar", { r = "eslabon_1499" }, 25000)), "hecho")
+  igual(#deTipo(en, "recd"), 0, "vuelve a estar como al principio")
+  a.recursos.eslabon_1499.estado = "stopped"
+  Arnes.avanzar(a, 20000)
+  verdad(#deTipo(en, "recd") > 0, "y los cambios siguen llegando")
+end)
+
+prueba("PS-07: los protegidos se rechazan en el recurso aunque la orden venga firmada", function()
+  local a, en = abrirRecursos()
+  a.movidos = {}
+  for _, n in ipairs({ "huddle", "huddle_actualizador", "monitor", "chat", "es_extended" }) do
+    for _, tipo in ipairs({ "arrancar", "parar", "reiniciar" }) do
+      local e, d = mandar(a, en, tipo, { r = n, conf = true }, 200)
+      igual(e, "rechazada", n) igual(d, "protegido", n)
+    end
+  end
+  local e, d = mandar(a, en, "parar", { r = "oxmysql", conf = true }, 200)
+  igual(e, "rechazada") igual(d, "protegido:es_extended")
+  igual(#a.movidos, 0)
+end)
+
+prueba("FX10: solo vale un nombre que el servidor acaba de listar, nunca texto suelto", function()
+  local a, en = conRecursos()
+  local e, d = mandar(a, en, "parar", { r = "ox_lib" }, 200)
+  igual(e, "rechazada") igual(d, "lista", "sin lista antes")
+  a, en = abrirRecursos()
+  for _, n in ipairs({ "ox_lib; quit", "[cobalto]", "", "no_existe", "ox_lib\nquit", string.rep(LETRAS, 3), "mysql-async" }) do
+    e, d = mandar(a, en, "parar", { r = n }, 200)
+    igual(e, "rechazada", n)
+    verdad(d == "nombre" or d == "lista", n .. ": " .. tostring(d))
+  end
+  igual(select(2, mandar(a, en, "parar", { r = "nombre raro;" }, 200)), "nombre", "listado, pero no se puede manejar")
+  a.recursos.nuevo = { estado = "started" }
+  igual(select(2, mandar(a, en, "parar", { r = "nuevo" }, 200)), "lista", "aún no se ha listado")
+  igual(#a.ordenes, 0)
+  recibir(a, { t = "recdeja" })
+  Arnes.avanzar(a, 601000)
+  igual(select(2, mandar(a, en, "parar", { r = "ox_lib" }, 200)), "lista", "la lista caduca")
+end)
+
+prueba("PS-06: sin la función, sin la convar o sin su permiso ACE no se ejecuta nada", function()
+  local a, en = abrirRecursos()
+  a.faltanAces = { ["command.stop"] = true }
+  local e, d = mandar(a, en, "parar", { r = "ox_lib" }, 200)
+  igual(e, "sin_permiso_local") igual(d, "ace:stop")
+  a.faltanAces = nil
+  a.convars.huddle_consola = "0"
+  for _, tipo in ipairs({ "recursos", "arrancar", "parar", "reiniciar", "buscar_recursos" }) do
+    e, d = mandar(a, en, tipo, { r = "ox_lib" }, 200)
+    igual(e, "sin_permiso_local", tipo) igual(d, "consola", tipo)
+  end
+  a.convars.huddle_consola = "1"
+  recibir(a, { t = "permisos", panel = true, ordenes = true, sanciones = false, nombre = "Bahía Cobalto" })
+  e, d = mandar(a, en, "parar", { r = "ox_lib" }, 200)
+  igual(e, "sin_permiso_local") igual(d, "funcion")
+  local dichos = #deTipo(en, "consola")
+  recibir(a, { t = "recmira" })
+  Arnes.avanzar(a, 20000)
+  igual(#deTipo(en, "consola"), dichos, "con un Huddle que no manda «consola», como los de antes, no dice nada")
+  igual(a.recursos.ox_lib.estado, "started")
+  igual(#a.ordenes, 0)
+end)
+
+prueba("FX10: reiniciar con gente jugando exige que Huddle lo haya confirmado", function()
+  local a, en = abrirRecursos()
+  a.dentro[5] = true
+  local e, d = mandar(a, en, "reiniciar", { r = "ox_lib" }, 200)
+  igual(e, "rechazada") igual(d, "gente")
+  igual(a.recursos.ox_lib.estado, "started")
+  igual((mandar(a, en, "reiniciar", { r = "ox_lib", conf = true })), "hecho")
+end)
+
+prueba("FX10: buscar recursos nuevos solo lanza refresh y vuelve a listar", function()
+  local a, en = abrirRecursos()
+  a.alRefrescar = function() a.recursos.pesca_costa = { estado = "stopped", version = "0.5.0" } end
+  local e, d, id = mandar(a, en, "buscar_recursos")
+  igual(e, "hecho") igual(d, "nuevos:1")
+  igual(table.concat(a.ordenes, "|"), "refresh")
+  igual(listados(en, id).pesca_costa[7], "0.5.0")
+  igual((mandar(a, en, "arrancar", { r = "pesca_costa" })), "hecho")
+end)
+
+prueba("FX10 y T-256: ninguna orden mientras se pone una versión, y el ayudante espera a que acabe una orden", function()
+  local a, en = abrirRecursos()
+  local function pregunta(n)
+    a.invocador = "huddle_actualizador"
+    TriggerEvent("huddle:actualizador:pregunta", n)
+    a.invocador = nil
+    for i = #a.eventos, 1, -1 do
+      if a.eventos[i].nombre == "huddle:actualizador:respuesta" then return Arnes.json.decode(a.eventos[i].args[1]) end
+    end
+  end
+  pregunta(1)
+  Arnes.avanzar(a, 1000)
+  igual((mandar(a, en, "parar", { r = "ox_lib" })), "hecho", "una pregunta suelta no frena")
+  pregunta(2)
+  Arnes.avanzar(a, 1000)
+  pregunta(3)
+  local e, d = mandar(a, en, "arrancar", { r = "ox_lib" }, 200)
+  igual(e, "rechazada") igual(d, "actualizando")
+  igual((select(2, mandar(a, en, "buscar_recursos", nil, 200))), "actualizando")
+  igual(#a.ordenes, 0)
+  for i = 1, 7 do
+    pregunta(100 + i)
+    Arnes.avanzar(a, 1000)
+  end
+  local dichos = deTipo(en, "consola")
+  igual(dichos[#dichos].act, true, "la pestaña lo sabe")
+  Arnes.avanzar(a, 12000)
+  dichos = deTipo(en, "consola")
+  igual(dichos[#dichos].act, false, "y sabe cuándo acaba")
+  igual(pregunta(4).envio, false)
+  Arnes.avanzar(a, 6000)
+  local ahora = (a.epoca + a.reloj // 1000) * 1000
+  local o = { id = "00000000000000ff", tipo = "arrancar", d = Arnes.json.encode({ r = "ox_lib" }), e = ahora, c = ahora + 30000 }
+  o.firma = Huddle.hmac(VECTOR.hc, Huddle.ordenes.texto("AbCdEfGhIjKl", o))
+  recibir(a, { t = "orden", o = o })
+  Arnes.avanzar(a, 100)
+  igual(pregunta(5).envio, true, "hay una orden a medias")
+  Arnes.avanzar(a, 12000)
+  igual(pregunta(6).envio, false)
+  a.invocador = "huddle_actualizador"
+  TriggerEvent("huddle:actualizador:prepara", false)
+  a.invocador = nil
+  igual((select(2, mandar(a, en, "parar", { r = "ox_lib" }, 200))), "actualizando", "ya se va a parar")
+end)
+
+prueba("FX10: dos órdenes a la vez, la segunda se rechaza; una repetida no se ejecuta dos veces", function()
+  local a, en = abrirRecursos()
+  local ahora = (a.epoca + a.reloj // 1000) * 1000
+  local function orden(id, tipo, d)
+    local o = { id = id, tipo = tipo, d = Arnes.json.encode(d), e = ahora, c = ahora + 30000 }
+    o.firma = Huddle.hmac(VECTOR.hc, Huddle.ordenes.texto("AbCdEfGhIjKl", o))
+    recibir(a, { t = "orden", o = o })
+  end
+  orden("00000000000000a1", "arrancar", { r = "cobalto_eventos" })
+  orden("00000000000000a2", "parar", { r = "ox_lib" })
+  orden("00000000000000a1", "arrancar", { r = "cobalto_eventos" })
+  Arnes.avanzar(a, 5000)
+  local v = {}
+  for _, m in ipairs(deTipo(en, "resultado")) do v[#v + 1] = m.id:sub(-2) .. " " .. m.estado .. " " .. tostring(m.detalle) end
+  igual(table.concat(v, ", ", 2), "a2 rechazada ocupado, a1 rechazada nil, a1 hecho marcha")
+  igual(a.recursos.ox_lib.estado, "started")
+end)
+
+prueba("FX10: si el enlace se corta deja de mirar, y los textos están en los dos idiomas", function()
+  local a, en = abrirRecursos()
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "cerrado")
+  local antes = #en.enviados
+  a.recursos.ox_lib.estado = "stopped"
+  Arnes.avanzar(a, 20000)
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "abierto")
+  a.recursos.ox_lib.estado = "started"
+  Arnes.avanzar(a, 20000)
+  igual(#deTipo(en, "recd"), 0, "con el enlace de vuelta espera a que se lo pidan")
+  verdad(#en.enviados >= antes)
+  for _, i in ipairs({ "es", "en" }) do
+    local T = Huddle.textos(i)
+    for tipo in pairs(Huddle.consola.ORDENES) do verdad(T("orden_" .. tipo) ~= "orden_" .. tipo, i .. tipo) end
+  end
 end)
 
 io.write(string.format("\n%d pruebas, %d fallos\n", total, fallos))

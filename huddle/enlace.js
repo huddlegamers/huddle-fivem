@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSION = "1.10.0";
+const VERSION = "1.11.0";
 const ACTUALIZADOR = "huddle_actualizador";
 const ENLACE = Object.freeze({
   pingMs: 30000,

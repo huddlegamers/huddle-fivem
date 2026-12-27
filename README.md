@@ -7,6 +7,7 @@
 - [server.cfg de ejemplo para ESX, QBCore, Qbox y sin marco](https://huddlegamers.com/ayuda/fivem/server-cfg)
 - [Todos los ajustes (convars)](https://huddlegamers.com/ayuda/fivem/convars)
 - [Comprobación final y mensajes de la consola](https://huddlegamers.com/ayuda/fivem/comprobar-y-consola)
+- [Recursos del servidor: encenderlo, protegidos y resultados](https://huddlegamers.com/ayuda/fivem/recursos-del-servidor)
 - [Actualización automática](https://huddlegamers.com/ayuda/fivem/actualizacion-automatica)
 
 Recurso de servidor, en Lua y de código abierto, que conecta tu servidor de FiveM con tu comunidad de Huddle Gamers. Con él:
@@ -20,6 +21,7 @@ Recurso de servidor, en Lua y de código abierto, que conecta tu servidor de Fiv
 - **Puesto de staff (desde la 1.4.0).** Si el dueño de la comunidad lo enciende en Huddle, el staff ve en directo quién está jugando (nombre, número, ping, tiempo de esta sesión y si tiene la cuenta vinculada), abre la ficha de cada jugador y puede mandarle un mensaje, avisarle, expulsarle, revivirle o congelarle desde Huddle.
 - **Sanciones (desde la 1.5.0).** El staff suspende desde Huddle, con motivo, duración y pruebas. El recurso guarda la lista firmada y la aplica al conectar, también si Huddle no responde.
 - **Mapa en directo (desde la 1.6.0).** Si lo enciendes, el staff con permiso ve en Huddle dónde está cada jugador mientras lo mira. Apagado de serie. Ninguna posición se guarda. Desde la 1.7.0, las calles se dibujan con el tráfico del propio juego. Desde la 1.10.0, el servidor puede avisar de lo que pasa en las zonas que elijas.
+- **Recursos del servidor (desde la 1.11.0).** El dueño de la comunidad ve en Huddle los recursos del servidor y puede arrancarlos, pararlos y reiniciarlos. Apagado de serie.
 - **Actualización automática (desde la 1.9.0).** Las versiones nuevas del recurso se instalan solas, con dos firmas que comprueba tu servidor. Viene encendida y se puede apagar.
 - **Avisos en el chat con Huddle RP.** Los avisos de txAdmin (reinicio programado o cancelado, apagado, sanciones, expulsiones, avisos y anuncios) y las entradas y salidas del servidor, agrupadas cada 2 minutos, salen en los canales que elijas de tu comunidad.
 
@@ -179,6 +181,32 @@ En Huddle puedes poner como base del mapa una imagen o unos mosaicos **que ya te
 
 **Para actualizar desde la 1.6.0 o la 1.7.0**, sigue los pasos de la instalación y reinicia el servidor; no hay ajustes nuevos. Con esas versiones tu mapa también funciona: solo tienes que escribir a mano las coordenadas.
 
+## Recursos del servidor (desde la 1.11.0)
+
+Está apagado de serie y solo lo usa **el dueño de la comunidad**. Hacen falta las tres cosas: la verificación en dos pasos en su cuenta, marcar **Recursos del servidor** en Huddle, en **Lista blanca y roles**, y poner estas líneas en `server.cfg`:
+
+```cfg
+set huddle_consola 1
+set huddle_consola_protegidos "oxmysql,es_extended"
+add_ace resource.huddle command.ensure allow
+add_ace resource.huddle command.stop allow
+add_ace resource.huddle command.restart allow
+add_ace resource.huddle command.refresh allow
+```
+
+Sin alguna de ellas, Huddle explica cuál falta y no manda ninguna orden. Así, quien entrara en tu cuenta de Huddle no podría tocar un servidor que no las tenga.
+
+- **Qué se ve.** En **Servidor**, cada recurso con su estado, su versión, su autor y su descripción, que salen de su `fxmanifest.lua`.
+- **Qué se puede hacer.** Arrancar, parar, reiniciar y buscar recursos nuevos. No hay consola: el recurso solo acepta esas órdenes, firmadas, y un nombre que él mismo acaba de listar. Parar pide escribir el nombre y un código de la verificación en dos pasos; reiniciar, también si hay alguien jugando.
+- **Qué no se puede tocar.** `huddle`, `huddle_actualizador`, `monitor` (txAdmin), los que FXServer no deja parar desde un script (`chat`, `spawnmanager`, `mapmanager`, `baseevents` y `sessionmanager`), los que pongas en `huddle_consola_protegidos` (por su nombre o por uno que ofrezcan con `provide`, como `mysql-async`) y aquellos de los que dependa uno protegido que esté en marcha. Cambia los nombres del ejemplo por los de tu base de datos y tu marco.
+- **Los que dependen de otro.** Al parar un recurso, FXServer para también los que lo llevan como `dependency` en su manifiesto y no los vuelve a arrancar. Huddle te los enseña antes de confirmar y, al reiniciar, el recurso los arranca otra vez.
+- **Qué ha pasado de verdad.** El recurso mira el estado después de cada orden y dice si ha arrancado, si no o si se ha parado enseguida. Al parar, nombra solo los que han caído con él, y aparte los que no estaban avisados. Si el servidor se cae a mitad de una orden, en el Registro queda «sin respuesta del servidor» en un minuto como mucho. Un recurso con un error en un script puede seguir «En marcha»: el error sale en la consola del servidor.
+- **Límites.** 30 órdenes por hora en cada servidor. Las que tu servidor rechaza sin hacer nada (ya estaba en marcha, está protegido, falta un permiso…) no cuentan; las que se quedan sin respuesta, sí. Ninguna mientras se pone una versión nueva de `huddle`.
+- **Qué queda apuntado.** Quién, qué recurso, cuándo y cómo ha acabado, en el **Registro**, y una línea con `[huddle]` en la consola del servidor.
+- **Cuánto cuesta.** Nada si nadie tiene la pestaña abierta. Con ella abierta, el recurso repasa los estados cada 5 segundos y solo manda lo que cambia.
+
+**Para actualizar desde la 1.10.0**, no hay que tocar nada si no quieres usarlo.
+
 ## Ajustes en `server.cfg`
 
 | Convar | Para qué sirve | Valores | De serie | ¿Reiniciar el servidor? |
@@ -192,6 +220,8 @@ En Huddle puedes poner como base del mapa una imagen o unos mosaicos **que ya te
 | `huddle_zona` | Zona horaria con la que sale el fin de una suspensión en el juego. | El nombre de la tuya: `America/Mexico_City` es solo un ejemplo. Si no existe, se usa la de serie | `Europe/Madrid` | Sí |
 | `huddle_mapa` | Permite el mapa en directo. Además hay que encenderlo en Huddle. | `1` lo permite; `0`, no | `0` | No, si la escribes también en la consola |
 | `huddle_mapa_alertas` | Permite las alertas de zona. Necesita `huddle_mapa` en `1` y encenderlas en Huddle. | `1` las permite; `0`, no | `0` | No, si la escribes también en la consola |
+| `huddle_consola` | Permite gestionar los recursos del servidor desde Huddle. Además hay que encenderlo en Huddle y dar los permisos. | `1` lo permite; `0`, no | `0` | No, si la escribes también en la consola |
+| `huddle_consola_protegidos` | Los recursos que no se pueden arrancar, parar ni reiniciar desde Huddle. | Nombres separados por comas: `oxmysql,es_extended` | (vacía) | No, si la escribes también en la consola |
 | `huddle_actualizar` | La actualización automática del recurso. Esta línea manda sobre lo que diga Huddle. | `1` (déjala así) o `0`, que la apaga | `1` | No, si la escribes también en la consola |
 | `huddle_enlace` | La conexión permanente con Huddle. El puesto de staff y el mapa la necesitan. | `auto` (déjala así) o `http`, que la apaga | `auto` | Sí |
 | `huddle_url` | La dirección de Huddle Gamers. No la pongas salvo que te lo pidamos. | Solo direcciones que empiecen por `https://` | `https://huddlegamers.com` | Sí |
@@ -234,6 +264,8 @@ Lo de un servidor solo sale en su comunidad. Si quitas Huddle RP en Ajustes > Ay
 ## Datos
 
 El recurso manda a Huddle la licencia de Rockstar (`license:`) y, si existe, el identificador de Cfx.re (`fivem:`) de quien conecta, y la lista de jugadores vinculados que están dentro (su número de jugador y su identificador de Huddle). Con los avisos en el chat encendidos manda además los avisos de txAdmin tal como los da txAdmin (quién los pone, el motivo y el nombre en el juego de la persona afectada) y quién entra y sale (solo su identificador de Huddle, si lo tiene). Nada más: ni IP, ni chat del juego. Huddle solo usa esa lista de jugadores y esas entradas y salidas para quien tiene la cuenta vinculada en tu comunidad y ya ha entrado en ese servidor; de los demás no da nombre ni roles. Para quitar los grupos tras un reinicio, el recurso guarda en tu servidor (en su almacén `KVP`) el número de jugador, la licencia, el identificador de Huddle y los grupos de quien está dentro, y lo borra cuando no queda nadie. La lista guardada en `cache-lista.json` solo tiene huellas SHA-256 de las licencias, firmadas por Huddle con una clave que sale de la tuya: si alguien la toca, el recurso la descarta. Con el puesto de staff encendido manda además, de cada jugador que entra, su nombre en el juego y **huellas** de sus identificadores (licencia, licencia 2, Discord, Cfx.re y Steam) y de hasta 6 tokens de su equipo: el recurso calcula en tu servidor un SHA-256 de cada uno mezclado con una sal propia de tu servidor que le da Huddle, y solo manda 16 bytes; nunca la IP ni los identificadores en claro. Con eso Huddle guarda una ficha mínima que se borra un año después de la última visita. Mientras alguien del staff mira, manda la lista de jugadores (número, nombre, ping, segundos de esta sesión, los 8 primeros caracteres de la huella de la licencia y si tiene la cuenta vinculada), que Huddle no guarda. Con el mapa encendido manda además, mientras alguien del staff lo mira, la posición, el rumbo, la velocidad, el tipo de vehículo y la instancia de cada jugador, que Huddle tampoco guarda, y una vez por hora las celdas de 10 metros por las que pasó el tráfico del juego, que no son personas (ver «Plano trazado»). Con las alertas de zona encendidas manda además, solo cuando salta una, la regla, cuántas personas la cumplen y el nombre en el juego y el número de hasta 10, que Huddle guarda 7 días (8 como mucho). Más detalles en la política de privacidad de Huddle Gamers, apartados 2.18 y 2.19.
+
+Con los recursos del servidor encendidos, y solo mientras el dueño los mira, manda la lista de recursos (nombre, estado, versión, autor y descripción). No lleva nada de los jugadores y Huddle no la guarda; en el Registro queda solo cada orden.
 
 Desde la 1.9.0, `huddle` dice a Huddle si `huddle_actualizador` está en marcha, y `huddle_actualizador` manda a Huddle la versión puesta y cuándo se puso, la versión de la copia guardada, si la actualización está encendida, cómo fue la última y por qué falló, y los nombres (hasta 20) de los ficheros de `huddle` que hayas cambiado, nunca su contenido. No manda nada de los jugadores. Se borra al desconectar el recurso en Huddle.
 

@@ -91,7 +91,14 @@ local TEXTOS = {
     san_cola_llena = "[huddle] Hay {n} avisos de sanciones sin enviar a Huddle. Se descarta el más antiguo.",
     san_apagadas = "[huddle] Las sanciones están apagadas en Huddle: las personas suspendidas pueden volver a entrar.",
     san_lista_mala = "[huddle] La lista de sanciones recibida no es válida. Se sigue usando la última buena.",
-    san_fallo = "[huddle] No se han podido comprobar las sanciones de un jugador. Se le deja entrar."
+    san_fallo = "[huddle] No se han podido comprobar las sanciones de un jugador. Se le deja entrar.",
+    con_linea = "[huddle] {por} · {orden}{nombre}",
+    con_fallo = "[huddle] No se ha podido: {nombre} ({motivo}). En Huddle, en Servidor, sale qué ha pasado.",
+    orden_recursos = "lista de recursos",
+    orden_arrancar = "arrancar recurso",
+    orden_parar = "parar recurso",
+    orden_reiniciar = "reiniciar recurso",
+    orden_buscar_recursos = "buscar recursos nuevos"
   },
   en = {
     comprobando = "Huddle Gamers: checking your account…",
@@ -183,7 +190,14 @@ local TEXTOS = {
     san_cola_llena = "[huddle] {n} sanction notices are waiting to reach Huddle. The oldest one is dropped.",
     san_apagadas = "[huddle] Sanctions are off in Huddle: suspended people can join again.",
     san_lista_mala = "[huddle] The sanctions list received isn't valid. The last good one is still in use.",
-    san_fallo = "[huddle] A player's sanctions could not be checked. They are allowed in."
+    san_fallo = "[huddle] A player's sanctions could not be checked. They are allowed in.",
+    con_linea = "[huddle] {por} · {orden}{nombre}",
+    con_fallo = "[huddle] Couldn't do it: {nombre} ({motivo}). Huddle shows what happened, under Server.",
+    orden_recursos = "resource list",
+    orden_arrancar = "start resource",
+    orden_parar = "stop resource",
+    orden_reiniciar = "restart resource",
+    orden_buscar_recursos = "look for new resources"
   }
 }
 
