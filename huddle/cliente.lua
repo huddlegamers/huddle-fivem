@@ -64,3 +64,11 @@ RegisterNetEvent("huddle:congelar", function(activo, texto)
     FreezeEntityPosition(PlayerPedId(), false)
   end)
 end)
+
+AddEventHandler("onResourceStop", function(nombre)
+  if nombre ~= GetCurrentResourceName() or not congelado then return end
+  congelado = false
+  FreezeEntityPosition(PlayerPedId(), false)
+end)
+
+TriggerServerEvent("huddle:listo")

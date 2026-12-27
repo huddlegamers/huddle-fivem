@@ -1,5 +1,7 @@
 "use strict";
 
+const VERSION = "1.10.0";
+const ACTUALIZADOR = "huddle_actualizador";
 const ENLACE = Object.freeze({
   pingMs: 30000,
   silencioMs: 90000,
@@ -209,9 +211,20 @@ function esBillete(texto) {
   return typeof texto === "string" && texto.length <= ENLACE.billeteMaximo && /^[A-Za-z0-9_-]+\.[0-9]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(texto);
 }
 
+function responderVida(entero) {
+  on("huddle:actualizador:pregunta", (n) => {
+    if (GetInvokingResource() === ACTUALIZADOR) emit("huddle:actualizador:respuesta", JSON.stringify({ n, de: "node", v: VERSION, vivo: entero() }));
+  });
+}
+
 function arrancar() {
   const recurso = GetCurrentResourceName();
-  if (GetConvar("huddle_enlace", "auto") === "http") return;
+  let entero = false;
+  responderVida(() => entero);
+  if (GetConvar("huddle_enlace", "auto") === "http") {
+    entero = true;
+    return;
+  }
   const Ws = cargarWs(`${GetResourcePath(recurso)}/vendor/ws/lib/websocket.js`);
   if (!Ws) {
     emit("huddle:enlace:estado", "sin_ws");
@@ -255,7 +268,8 @@ function arrancar() {
     if (nombre === recurso) enlace.parar();
   });
   setTimeout(() => emit("huddle:enlace:billete"), 2000);
+  entero = true;
 }
 
 if (typeof GetCurrentResourceName === "function" && typeof on === "function" && typeof emit === "function") arrancar();
-if (typeof module === "object" && module && module.exports) module.exports = { crearEnlace, esperaCon, esperaCierre, esBillete, ENLACE };
+if (typeof module === "object" && module && module.exports) module.exports = { crearEnlace, esperaCon, esperaCierre, esBillete, ENLACE, VERSION };

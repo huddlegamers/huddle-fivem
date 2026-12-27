@@ -342,10 +342,30 @@ function Arnes.comando(a, nombre, f, args)
   a.comandos[nombre](f, args or {}, "")
 end
 
-function Arnes.cargar(a, raiz)
+function Arnes.resolver(raiz)
   local manifiesto = io.open(raiz .. "/fxmanifest.lua"):read("a")
   local bloque = manifiesto:match("server_scripts%s*{(.-)}")
-  for fichero in bloque:gmatch('"([^"]+)"') do
+  local r = {}
+  for patron in bloque:gmatch('"([^"]+)"') do
+    local carpeta, resto = patron:match("^(.*)/%*(%.%w+)$")
+    if carpeta then
+      local hallados = {}
+      local p = io.popen(("LC_ALL=C ls -1 %q"):format(raiz .. "/" .. carpeta))
+      for nombre in p:lines() do
+        if nombre:sub(-#resto) == resto then hallados[#hallados + 1] = carpeta .. "/" .. nombre end
+      end
+      p:close()
+      table.sort(hallados)
+      for _, x in ipairs(hallados) do r[#r + 1] = x end
+    else
+      r[#r + 1] = patron
+    end
+  end
+  return r
+end
+
+function Arnes.cargar(a, raiz, orden)
+  for _, fichero in ipairs(orden or Arnes.resolver(raiz)) do
     if fichero:match("%.lua$") then dofile(raiz .. "/" .. fichero) end
   end
 end

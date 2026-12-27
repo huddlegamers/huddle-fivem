@@ -5,7 +5,7 @@ local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
 local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
-local VERSION = "1.8.1"
+local VERSION = "1.10.0"
 local KVP_STAFF = "huddle:staff"
 local KVP_SAL = "huddle:sal"
 local KVP_AVISO = "huddle:av:"
@@ -118,6 +118,13 @@ local estado = {
   staff = { panel = false, ordenes = false, sanciones = false, nombre = nil, sal = nil, mirando = false, cada = 2000, una = false, ultimo = -LISTA_COMPLETA_MS, completa = -LISTA_COMPLETA_MS, enviados = {}, refs = {}, porEnviar = {}, enviando = nil, esperaHasta = 0, borrar = {}, n = 0 },
   congelados = {},
   gente = { n = nil, m = nil, en = -GENTE_REPASO_MS },
+  abiertos = {},
+  conectando = {},
+  preparado = nil,
+  cerrando = nil,
+  contacto = false,
+  vuelta = nil,
+  relevo = nil,
   huellas = {},
   san = { v = 0, ix = Huddle.sanciones.nueva(), sal = nil, ko = nil, listo = false, partes = nil, revisar = nil, revisarEn = 0, trabajo = 0, malaEn = nil, cola = {}, colaEn = nil, colaN = 0, equipo = {}, limpieza = 0 }
 }
@@ -339,7 +346,10 @@ local function aplicarRespuesta(r, ids)
   if type(r.cola) == "table" then Huddle.quitarDeCola(r.cola) end
 end
 
+local CODIGOS_CONTACTO = { [200] = true, [401] = true, [409] = true, [410] = true, [429] = true }
+
 local function tratarRespuesta(codigo, r, cabeceras, ids)
+  if CODIGOS_CONTACTO[codigo] then estado.contacto = true end
   if codigo == 200 and type(r) == "table" then
     estado.claveRechazada = false
     aplicarRespuesta(r, ids)
@@ -959,8 +969,13 @@ local function encolarTodos()
   end
 end
 
+local function nivelMapa()
+  if GetConvarInt("huddle_mapa", 0) ~= 1 then return 0 end
+  return GetConvarInt("huddle_mapa_alertas", 0) == 1 and 2 or 1
+end
+
 local function textoAviso()
-  return T("aviso_texto", { servidor = estado.staff.nombre or estado.comunidad, comunidad = estado.comunidad, mapa = GetConvarInt("huddle_mapa", 0) == 1 and T("aviso_mapa") or "" })
+  return T("aviso_texto", { servidor = estado.staff.nombre or estado.comunidad, comunidad = estado.comunidad, mapa = nivelMapa() > 0 and T("aviso_mapa") or "", alertas = nivelMapa() > 1 and T("aviso_alertas") or "" })
 end
 
 local function claveAviso(licencia)
@@ -970,17 +985,18 @@ end
 local function avisarMapaDentro()
   if not Huddle.mapa.activo or not Huddle.mapa.activo() then return end
   local version = nil
+  local nivel = nivelMapa()
   local quedan = AVISOS_MAPA_POR_VUELTA
   for f, j in pairs(estado.jugadores) do
-    if not j.sabeMapa then
+    if (j.sabeMapa or 0) < nivel then
       if quedan == 0 then return end
       quedan = quedan - 1
-      j.sabeMapa = true
+      j.sabeMapa = nivel
       version = version or Huddle.sha256(textoAviso()):sub(1, 8)
       local clave = claveAviso(j.licencia)
       if leerAviso(clave) ~= version then
         j.avisoMapa = { id = Huddle.sha256(clave .. version):sub(1, 16), clave = clave, version = version }
-        TriggerClientEvent("huddle:aviso", f, j.avisoMapa.id, T("aviso_titulo"), T("aviso_mapa_dentro"), T("staff_entendido"))
+        TriggerClientEvent("huddle:aviso", f, j.avisoMapa.id, T("aviso_titulo"), T(nivel > 1 and "aviso_alertas_dentro" or "aviso_mapa_dentro"), T("staff_entendido"))
         aChat(f, textoAviso())
       end
     end
@@ -1162,7 +1178,10 @@ local function ejecutarStaff(o)
     TriggerClientEvent("huddle:mensaje", f, T("staff_mensaje"), texto)
     aChat(f, T("staff_mensaje") .. ": " .. texto)
   elseif o.tipo == "avisar" then
-    TriggerClientEvent("huddle:aviso", f, o.id, T("staff_aviso"), texto, T("staff_entendido"))
+    local aviso = { titulo = T("staff_aviso"), texto = texto, pista = T("staff_entendido") }
+    TriggerClientEvent("huddle:aviso", f, o.id, aviso.titulo, aviso.texto, aviso.pista)
+    estado.abiertos[f] = estado.abiertos[f] or {}
+    estado.abiertos[f][o.id] = aviso
     aChat(f, T("staff_aviso") .. ": " .. texto)
   elseif o.tipo == "expulsar" then
     DropPlayer(tostring(f), T("staff_expulsado", { motivo = texto }))
@@ -1253,6 +1272,8 @@ local function recibirEnlace(texto)
     if refresco and refresco >= 10000 and refresco <= 3600000 then estado.enlace.refresco = refresco end
   elseif m.t == "orden" then
     atenderOrden(m.o)
+  elseif m.t == "actualiza" then
+    TriggerEvent("huddle:actualizador:mira")
   elseif not Huddle.mapa.recibir(m) then
     recibirStaff(m)
   end
@@ -1267,6 +1288,7 @@ local function pedirBillete()
   estado.enlace.billete = true
   PerformHttpRequest(base .. RUTA_BILLETE, function(codigo, texto, cabeceras)
     estado.enlace.billete = false
+    if CODIGOS_CONTACTO[codigo] then estado.contacto = true end
     if codigo == 200 then
       local ok, r = pcall(json.decode, texto or "")
       if ok and type(r) == "table" and type(r.billete) == "string" and #r.billete <= 160 and r.billete:match("^[%w_%-]+%.%d+%.[%w_%-]+%.[%w_%-]+$") and type(r.ruta) == "string" and r.ruta:match("^/api/fivem/recurso/v2/[%w]+$") then
@@ -1370,6 +1392,7 @@ local function ronda()
     cuerpo.latido = { reinicio = reinicioRestante(), cola = cola:total() }
     if #jugadores > 0 then cuerpo.latido.jugadores = jugadores end
     cuerpo.testigo = testigo()
+    cuerpo.ayudante = GetResourceState("huddle_actualizador") == "started"
   end
   if ahora - estado.ultimaLista >= LISTA_MS then
     estado.ultimaLista = ahora
@@ -1487,12 +1510,24 @@ local function confirmaCuenta(f, licencia, fivem, deferrals, d, limite)
   return d
 end
 
-local function alConectar(_, _, deferrals)
-  local f = source
-  deferrals.defer()
+local function cerrando()
+  return estado.cerrando ~= nil and GetGameTimer() - estado.cerrando < Huddle.relevo.cierreMs
+end
+
+local function sitioGuardado(licencia)
+  local r = estado.relevo
+  if not r or os.time() - r.en > Huddle.relevo.sitioS then return nil end
+  local n = r.sitios[licencia]
+  r.sitios[licencia] = nil
+  return n
+end
+
+local function atenderConexion(f, deferrals)
   Wait(0)
+  if cerrando() then return deferrals.done(T("actualizando")) end
   deferrals.update(T("comprobando"))
   local licencia = GetPlayerIdentifierByType(f, "license")
+  estado.conectando[f].licencia = licencia
   local fivem = GetPlayerIdentifierByType(f, "fivem")
   if not esLicencia(licencia) then
     Wait(0)
@@ -1575,7 +1610,7 @@ local function alConectar(_, _, deferrals)
     if que == "bloquea" then return rechazar(sancion) end
   end
   local prioridad = cola:prioridadCon(d.usuario, math.tointeger(d.prioridad) or 0, estado.ajustes.graciaMin, os.time() * 1000)
-  cola:entrar(f, prioridad, d.staff == true)
+  cola:entrar(f, prioridad, d.staff == true, sitioGuardado(licencia))
   while not cola:puedePasar(f, ocupadas(), GetConvarInt("sv_maxclients", 48), estado.ajustes.plazas) do
     if not presente(f) then
       cola:salir(f)
@@ -1585,9 +1620,9 @@ local function alConectar(_, _, deferrals)
     Wait(COLA_REPASO_MS)
   end
   cola:salir(f)
-  local sabeMapa = false
+  local sabeMapa = 0
   if estado.staff.panel or estado.staff.sanciones then
-    sabeMapa = GetConvarInt("huddle_mapa", 0) == 1
+    sabeMapa = nivelMapa()
     local clave = claveAviso(licencia)
     local texto = textoAviso()
     local version = Huddle.sha256(texto):sub(1, 8)
@@ -1611,6 +1646,25 @@ local function alConectar(_, _, deferrals)
   fijarGrupos(licencia, type(d.grupos) == "table" and d.grupos or {}, nil)
   Wait(0)
   deferrals.done()
+end
+
+local function alConectar(_, _, deferrals)
+  local f = source
+  local c = { cerrada = false }
+  local aplazo = {}
+  for _, nombre in ipairs({ "update", "presentCard", "done" }) do
+    aplazo[nombre] = function(...)
+      if c.cerrada then return end
+      if nombre == "done" then c.cerrada = true end
+      return deferrals[nombre](...)
+    end
+  end
+  c.cerrar = function() aplazo.done(T("actualizando")) end
+  estado.conectando[f] = c
+  deferrals.defer()
+  local ok, fallo = pcall(atenderConexion, f, aplazo)
+  if estado.conectando[f] == c then estado.conectando[f] = nil end
+  if not ok then error(fallo, 0) end
 end
 
 AddEventHandler("playerConnecting", alConectar)
@@ -1685,6 +1739,8 @@ AddEventHandler("playerDropped", function()
   estado.desvincular[f] = nil
   estado.puntos[f] = nil
   estado.congelados[f] = nil
+  estado.abiertos[f] = nil
+  if estado.relevo then estado.relevo.jugadores[f] = nil end
   estado.huellas[f] = nil
   anotarMovimiento("s", j and j.usuario)
   if not j then return end
@@ -1792,8 +1848,57 @@ end))
 
 AddEventHandler("onResourceStop", function(nombre)
   if nombre ~= RECURSO then return end
+  if estado.preparado and GetGameTimer() - estado.preparado.en < Huddle.relevo.cierreMs then
+    SetResourceKvp(Huddle.relevo.clave, json.encode(Huddle.relevo.componer(estado, estado.preparado.cola, os.time(), GetGameTimer())))
+  end
   for licencia in pairs(estado.aplicados) do fijarGrupos(licencia, {}, nil) end
 end)
+
+local function delActualizador(fn)
+  return function(...)
+    if GetInvokingResource and GetInvokingResource() == "huddle_actualizador" then fn(...) end
+  end
+end
+
+AddEventHandler("huddle:actualizador:pregunta", delActualizador(function(n)
+  local ahora = GetGameTimer()
+  local conectando = 0
+  for _ in pairs(estado.conectando) do conectando = conectando + 1 end
+  for _, t in pairs(estado.enCamino) do
+    if ahora - t <= Huddle.relevo.cargaMs then conectando = conectando + 1 end
+  end
+  local mapa = Huddle.mapa.actual
+  local function reciente(t) return t ~= nil and ahora - t < 10000 end
+  TriggerEvent("huddle:actualizador:respuesta", json.encode({
+    n = n,
+    de = "lua",
+    v = VERSION,
+    vivo = reciente(estado.vuelta) and mapa ~= nil and reciente(mapa.vuelta),
+    contacto = estado.contacto,
+    conectando = conectando,
+    cola = cola:total(),
+    envio = estado.enEnvio ~= nil or estado.staff.enviando ~= nil or #estado.avisos > 0 or (mapa ~= nil and mapa.envio ~= nil),
+    reinicio = reinicioRestante()
+  }))
+end))
+
+AddEventHandler("huddle:actualizador:prepara", delActualizador(function(cerrar)
+  local ahora = GetGameTimer()
+  local puestos = {}
+  for _, x in ipairs(cola:ordenadas()) do
+    local c = estado.conectando[x.f]
+    if c and c.licencia then puestos[#puestos + 1] = c.licencia end
+  end
+  estado.preparado = { en = ahora, cola = puestos }
+  if cerrar ~= true then return end
+  estado.cerrando = ahora
+  for _, c in pairs(estado.conectando) do
+    CreateThread(function()
+      Wait(0)
+      c.cerrar()
+    end)
+  end
+end))
 
 local function alPrivacidad(f, args)
   f = math.tointeger(tonumber(f))
@@ -1909,6 +2014,7 @@ RegisterCommand("huddle", function(fuente, args) alHuddle(fuente, args) end, fal
 RegisterNetEvent("huddle:aviso:entendido", function(id)
   local f = math.tointeger(tonumber(source))
   if not f or not estado.jugadores[f] or type(id) ~= "string" or #id ~= 16 or not id:match("^%x+$") then return end
+  if estado.abiertos[f] then estado.abiertos[f][id] = nil end
   local visto = estado.jugadores[f].avisoMapa
   if visto and visto.id == id then
     estado.jugadores[f].avisoMapa = nil
@@ -1918,8 +2024,60 @@ RegisterNetEvent("huddle:aviso:entendido", function(id)
   print(("[huddle] #%d: %s (%s)"):format(f, T("aviso_entendido"), id))
 end)
 
+local function reponerDe(f)
+  local r = estado.relevo and estado.relevo.jugadores[f]
+  local j = estado.jugadores[f]
+  if not r then return end
+  estado.relevo.jugadores[f] = nil
+  if not j or j.licencia ~= r.l then return end
+  if r.congelado and estado.congelados[f] then TriggerClientEvent("huddle:congelar", f, true, T("staff_congelado")) end
+  for _, a in ipairs(r.avisos) do
+    estado.abiertos[f] = estado.abiertos[f] or {}
+    estado.abiertos[f][a.id] = { titulo = a.titulo, texto = a.texto, pista = a.pista }
+    TriggerClientEvent("huddle:aviso", f, a.id, a.titulo, a.texto, a.pista)
+  end
+end
+
+RegisterNetEvent("huddle:listo", function()
+  local f = math.tointeger(tonumber(source))
+  if f then reponerDe(f) end
+end)
+
+local function tomarRelevo()
+  local crudo = GetResourceKvpString(Huddle.relevo.clave)
+  if crudo == nil then return end
+  DeleteResourceKvp(Huddle.relevo.clave)
+  local r = Huddle.relevo.leer(crudo, os.time())
+  if not r then return end
+  estado.relevo = r
+  cola.orden = r.total
+  estado.movimientos = r.movimientos
+  for f, t in pairs(r.temporales) do
+    estado.temporales[f] = t
+    estado.enCamino[f] = GetGameTimer()
+  end
+  for f, x in pairs(r.jugadores) do
+    local j = estado.jugadores[f]
+    if j and j.licencia == x.l then
+      j.desde = x.desde
+      if x.congelado then
+        estado.congelados[f] = true
+        local ped = GetPlayerPed(tostring(f))
+        if ped and ped ~= 0 then FreezeEntityPosition(ped, true) end
+      end
+    else
+      r.jugadores[f] = nil
+    end
+  end
+  CreateThread(function()
+    Wait(10000)
+    for f in pairs(r.jugadores) do reponerDe(f) end
+  end)
+end
+
 cargarLista()
 recuperarEstado()
+tomarRelevo()
 cargarStaff()
 cargarCola()
 purgarAvisos()
@@ -1934,6 +2092,7 @@ CreateThread(function()
     limpiarHuellas()
     mandarCola()
     mandarGente()
+    estado.vuelta = GetGameTimer()
     Wait(1000)
   end
 end)

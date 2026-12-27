@@ -2,7 +2,12 @@
 
 [Español](README.md)
 
-**Full guide, step by step and troubleshooting:** https://huddlegamers.com/en/help/fivem/step-by-step
+**Full guide, from start to finish:** https://huddlegamers.com/en/help/fivem/step-by-step
+
+- [Sample server.cfg for ESX, QBCore, Qbox and no framework](https://huddlegamers.com/en/help/fivem/server-cfg)
+- [Every setting (convars)](https://huddlegamers.com/en/help/fivem/convars)
+- [Final check and console messages](https://huddlegamers.com/en/help/fivem/check-and-console)
+- [Automatic updates](https://huddlegamers.com/en/help/fivem/automatic-updates)
 
 Open-source Lua server resource that connects your FiveM server to your Huddle Gamers community. With it:
 
@@ -14,7 +19,8 @@ Open-source Lua server resource that connects your FiveM server to your Huddle G
 - **txAdmin restart countdown** in the community sidebar on Huddle.
 - **Staff desk (from 1.4.0).** If the community owner turns it on in Huddle, staff see live who's playing (name, number, ping, time on this session and whether they've linked their account), open each player's record and can message, warn, remove, revive or freeze them from Huddle.
 - **Sanctions (from 1.5.0).** Staff suspend from Huddle, with a reason, a duration and evidence. The resource stores the signed list and applies it on connect, even if Huddle doesn't respond.
-- **Live map (from 1.6.0).** If you turn it on, staff with permission see in Huddle where each player is while they're looking. Off by default. No position is stored. From 1.7.0, roads are drawn from the game's own traffic.
+- **Live map (from 1.6.0).** If you turn it on, staff with permission see in Huddle where each player is while they're looking. Off by default. No position is stored. From 1.7.0, roads are drawn from the game's own traffic. From 1.10.0, the server can let you know what happens in the zones you choose.
+- **Automatic updates (from 1.9.0).** New versions of the resource install themselves, with two signatures your server checks. It's on by default and you can turn it off.
 - **Chat notices with Huddle RP.** txAdmin notices (scheduled or cancelled restart, shutdown, bans, kicks, warnings and announcements) and server joins and leaves, grouped every 2 minutes, show up in the channels you pick in your community.
 
 Huddle Gamers is a tool for your community: the resource doesn't sell advantages, doesn't show in-game ads and doesn't charge for the allowlist or queue priority, which only depend on the roles you give. Huddle+ gives nothing inside FiveM. If you charge for anything on your server, follow the Cfx.re creator rules: no selling advantages and no ads or sponsorships inside the game.
@@ -27,22 +33,42 @@ The resource connects **to** Huddle Gamers over HTTPS (`PerformHttpRequest`) wit
 
 ## Installation
 
-1. On Huddle Gamers, open your community, **Settings > Game servers** and, if it isn't there yet, add your FiveM server with **Add and verify** (only the community owner, with two-step verification turned on). Open **Huddle resource**. Select **Create resource key** and copy the line it shows. It's only shown once.
-2. Download the zip of the latest release from https://github.com/huddlegamers/huddle-fivem/releases/latest, unzip it and copy the `huddle` folder into your server's `resources`. If there's no release yet, use **Code > Download ZIP** and copy the `huddle` subfolder, not the whole `huddle-fivem-main` folder.
+1. On Huddle Gamers, open your community and, if it isn't there yet, add your server with **Add a FiveM server**, at the top of the sidebar (only the community owner, with two-step verification turned on). In the server window, go to **Resource and keys**. Press **Create resource key** and copy the line it shows. It's only shown once.
+2. Download the zip of the latest release from https://github.com/huddlegamers/huddle-fivem/releases/latest, unzip it and copy the `[huddle]` folder, brackets included, into your server's `resources`. It holds two resources: `huddle` and `huddle_actualizador`. Always use that zip and not **Code > Download ZIP**: the bare code doesn't include the file list needed to update itself.
+   If you had a version older than 1.9.0, first delete the old `huddle` folder and remove `ensure huddle` and the two `add_ace resource.huddle …` lines from `server.cfg`. The key stays the same. It's the last time you swap the folder by hand.
 3. Add to `server.cfg`:
 
 ```cfg
 set huddle_clave "hgfx.…"
 sets huddle_verificacion "hgv-…"
-ensure huddle
-
-add_ace resource.huddle command.add_principal allow
-add_ace resource.huddle command.remove_principal allow
+exec @huddle_actualizador/huddle.cfg
 ```
+
+If your server already works, remove your framework's queue: on QBCore, move the `resources/[standalone]/connectqueue` folder out of `resources` and put `#` in front of `ensure hardcap`, and on Qbox, find `set qbx:enableQueue "true"` and change `true` to `false` right there. Otherwise they clash with the Huddle queue. The block for each framework and its whole `server.cfg` are in the [guide](https://huddlegamers.com/en/help/fivem/server-cfg).
+
+The `exec` line starts both resources and gives them only the permissions they need: `huddle` can add and remove ACE groups; `huddle_actualizador` can refresh the resource list and write to the `huddle` folder, and nowhere else. It goes after your framework (ESX, QBCore or Qbox) and after every `set huddle_…` setting. Don't add `ensure huddle` or `ensure [huddle]` as well: `huddle` would start before it has its permissions.
 
 Use `set`, never `setr` or `sets`, for the key, so it isn't sent to players or shown in the server list. The verification line, on the other hand, goes with `sets`, because it has to show in the server's public data; it isn't secret and can stay visible.
 
-4. Restart the server. On Huddle, the resource switches to “connected” within a few seconds. Press **Check** under “Prove the server is yours”.
+4. Restart the whole server. On Huddle, “Status and first-time setup” switches to “Connected” within a few seconds. Press **Check** in “Ownership and verification”.
+
+## Automatic updates (from 1.9.0)
+
+The `huddle_actualizador` resource installs new versions of `huddle` by itself. It's on from the start and you don't have to do anything.
+
+- **When:** it asks Huddle on start, every hour and when Huddle tells it to. It waits until nobody is joining or in the queue, 10 minutes at most, and restarts only the `huddle` resource. People who are playing stay connected. People who were joining get their place in the queue back.
+- **What it checks before writing:** two signatures, one from whoever builds the version and one from whoever approves it with a fingerprint on their phone. Your server checks them with the keys in `llaves.json`; Huddle doesn't do it for you. Without both, nothing is installed, even if someone broke into Huddle. It also checks that the version is newer, that it hasn't expired and that every file is the signed one.
+- **If it goes wrong:** it saves a copy first. If the new version doesn't start or can't reach Huddle, it goes back to the previous one by itself. The only exception: if the new version works but can't reach Huddle, and the previous one is no longer allowed for security reasons, the new one stays and the next one is installed when it comes out. We let you know on Huddle.
+- **If you changed files in `huddle`:** it doesn't overwrite them. On Huddle you choose **Update and save a copy of my changes**, and the copy stays in `huddle_actualizador/cambiados`.
+- **If Huddle isn't responding:** nothing happens, your server keeps the version it has. If it had just installed a new one, it waits for Huddle to come back before confirming it.
+
+To turn it off, use **Resource and keys > Automatic updates** on Huddle, or on the server itself: leave a single `set huddle_actualizar 0` line in `server.cfg`, before the `exec` line. The server setting overrides the one on Huddle.
+
+**If you stop `huddle` with `stop huddle`** while a version is being tried, the helper doesn't start it: it puts the previous files back and tries again once `huddle` is running. **If you copy another version** of `[huddle]` over yourself, it respects it and carries on from there.
+
+**Going back by hand:** stop the server, add `set huddle_actualizar 0`, replace the `[huddle]` folder with the one from the zip of the version you want and start the server. When you want new versions again, remove that line.
+
+The helper never updates itself and never touches `huddle.cfg`, `server.cfg` or other resources. If it ever has to change, the release notes will say so.
 
 ## Ownership check (from 1.2.0)
 
@@ -87,22 +113,47 @@ They come with the staff desk: you don't need to touch `server.cfg`. They're iss
 - **txAdmin.** The resource listens to `playerBanned`, `playerWarned`, `playerKicked` and `actionRevoked` and copies them to the Huddle record with the reason and who issued it. Identifiers and tokens are turned into fingerprints inside the server. Huddle doesn't create or lift bans in txAdmin: they're two separate lists.
 - If you turn off **Sanctions** or the staff desk, or remove the server, the resource deletes the list: suspended people can join again. Turning off only **Connected players and profile** doesn't affect sanctions.
 
-**To update from 1.4.0**, replace the `huddle` folder and restart the server. With 1.4.0, Huddle doesn't let you sanction; everything else stays the same.
+**To update from 1.4.0**, follow the installation steps and restart the server. With 1.4.0, Huddle doesn't let you sanction; everything else stays the same.
 
 ## Live map (from 1.6.0)
 
-It's off by default and needs both things: the community owner, with two-step verification on, turning on **Live map** in Huddle, under **Allowlist and roles**, and this line in `server.cfg` before `ensure huddle`:
+It's off by default and needs both things: the community owner, with two-step verification on, turning on **Live map** in Huddle, under **Allowlist and roles**, and this line in `server.cfg` before the `exec` line:
 
 ```cfg
 set huddle_mapa 1
 ```
 
-It needs the staff desk on and OneSync. In Huddle, people with the **View the staff desk** and **View the server map** permissions can see it, 5 at a time at most. Opening it, closing it and following someone go into the **Log**.
+It needs the staff desk on and OneSync. In Huddle, people with the **View the staff desk** and **View the server map** permissions can see it, 5 at a time at most. Opening it, closing it, following someone and checking an area go into the **Log**.
 
 - **What it reads.** Each player's position, heading, speed, vehicle type (car, motorbike, aircraft or boat) and instance (`routing bucket`), always from the server. `cliente.lua` isn't involved in reading it.
-- **When.** Only while someone on staff is looking: every 2 seconds up to 500 players, every 3 up to 1,000 and every 5 above that. Someone being followed, every second. With nobody looking, no position leaves the server.
+- **When.** Only while someone on staff is looking: every 2 seconds up to 500 players, every 3 up to 1,000 and every 5 above that. Someone being followed, every second. With nobody looking, no position leaves the server, not even with zone alerts on.
 - **What it costs.** Reading is spread across ticks, 250 players at most in each. If the server is struggling (3 ticks over 100 ms within 10 seconds, or one over 250), the map rests for 30 seconds and says so in Huddle.
 - **Notice on join.** With `huddle_mapa 1`, the text also says that staff see your position on the map, so it's shown once more to people who had already seen it. Anyone already inside when the map is turned on sees it once on screen and in the chat.
+
+### Map tools
+
+They work in Huddle with any version that has the map, with no new server settings:
+
+- **Heat now**: where 3 or more people are together at this moment.
+- **See who's in an area**: counts and shows who is inside the rectangle you draw right now. The Log keeps the zone and how many people, with no names.
+- **Measure**: the metres in a straight line and the heading between two points.
+- **Height**: underground, street level, up high or in the air. It's worked out from the roads on the traced plan (1.7.0); where there are no roads yet, it isn't known.
+- **Rewind**: what happened since you opened the map, 10 minutes at most. It's only in your browser's memory and it's cleared when you close the map.
+
+### Zone alerts (from 1.10.0)
+
+The server lets you know when something happens in a zone, even if nobody is looking at the map. They're off by default and need both things: the owner turning on **Watch these zones even when nobody is looking** in Huddle, under **Alert rules**, below the map, and this line in `server.cfg` next to the map one, before the `exec` line:
+
+```cfg
+set huddle_mapa 1
+set huddle_mapa_alertas 1
+```
+
+- **What it watches for.** More than N people in the zone, someone entering (with set hours, if you like), a vehicle going over X km/h or someone in a moving aircraft. Up to 4 rules per zone and 16 for the whole server.
+- **Where it's checked.** On your server, every 2 seconds (every 3 or 5 with a lot of people), and it stays in its memory. It counts the players shown on the plan, staff included.
+- **What it sends.** Only if a rule goes off, and once per zone and minute at most: which rule it is, how many people meet it and the in-game name and number of up to 10. No coordinates.
+- **What Huddle keeps.** That alert, visible for 7 days and kept for 8 at most. It shows in **Zone alerts**, next to the map. It doesn't send chat or phone messages, and it doesn't sanction anyone.
+- **Notice on join.** With `huddle_mapa_alertas 1`, the text also says that the server may watch zones and how long that's kept. Anyone already inside sees it once.
 
 ### Traced plan (from 1.7.0)
 
@@ -116,7 +167,7 @@ With the map on, the resource draws your server's roads from the **game's traffi
 - **What to expect.** It takes time. For the first few days you only see the grid, and saving mode takes longer because each 6-hour batch counts as one. If your server removes the game's cars and pedestrians, there are no roads to draw.
 - **Starting again.** The owner can press **Delete the plan** in Huddle, in **Server zones**, below the map. That also deletes what isn't shown yet and what the resource had noted in that hour. If you remove the server from Huddle or transfer it to another community, it's deleted too.
 
-**To update from 1.5.0 or 1.6.0**, replace the `huddle` folder and restart the server; there are no new settings. With 1.6.0 the map keeps working with the grid; the footfall layer that version sent is no longer used and Huddle discards it. With an earlier version, Huddle says the map needs 1.6.0 and everything else stays the same.
+**To update from 1.5.0 or 1.6.0**, follow the installation steps and restart the server; there are no new settings. With 1.6.0 the map keeps working with the grid; the footfall layer that version sent is no longer used and Huddle discards it. With an earlier version, Huddle says the map needs 1.6.0 and everything else stays the same.
 
 ### Your own map (from 1.8.0)
 
@@ -126,24 +177,30 @@ In Huddle you can use an image or tiles **you already have on your website** as 
 - **Who can use it.** Only the owner, with their game account linked and while calibrating. For anyone else, the command answers that it isn't for them and nothing leaves the server.
 - **What it sends.** The point number, X, Y, your number on the server and a fingerprint of your license to check it's you. Nothing else, and only when you type it.
 
-**To update from 1.6.0 or 1.7.0**, replace the `huddle` folder and restart the server; there are no new settings. Your map works with those versions too: you just have to type the coordinates by hand.
+**To update from 1.6.0 or 1.7.0**, follow the installation steps and restart the server; there are no new settings. Your map works with those versions too: you just have to type the coordinates by hand.
 
 ## Settings in `server.cfg`
 
-| Convar | Default | What it does |
-|---|---|---|
-| `huddle_clave` | (empty) | The resource key. Without it, the resource doesn't connect |
-| `huddle_verificacion` | (empty) | The verification token Huddle gives you. It goes with `sets`, not `set` |
-| `huddle_url` | `https://huddlegamers.com` | Huddle Gamers address. `https://` only (or `http://127.0.0.1` for testing) |
-| `huddle_idioma` | `es` | Language for in-game messages: `es` or `en` |
-| `huddle_marco` | `auto` | Roleplay framework: `auto`, `ninguno` (none), `esx`, `qbcore` or `qbox` |
-| `huddle_si_cae` | `cerrar` | What to do if Huddle isn't responding **and** there's no saved list yet: `cerrar` (nobody gets in, not even staff, until Huddle responds for the first time) or `abrir` (anyone gets in). Once there's a saved list, the list decides: until it expires (7 days) the people on it can join, and after that only its staff |
-| `huddle_enlace` | `auto` | `auto` opens the live link to Huddle when the server is verified; `http` turns it off and the resource only uses HTTPS |
-| `huddle_esx_grupos` | `admin` | ESX only: ESX groups Huddle manages, highest first (for example `superadmin,admin`) |
-| `huddle_zona` | `Europe/Madrid` | Time zone used to show when a suspension ends (for example `America/New_York`) |
-| `huddle_mapa` | `0` | With `1`, allows the live map. You also have to turn it on in Huddle |
+| Convar | What it's for | Values | Default | Restart the server? |
+|---|---|---|---|---|
+| `huddle_clave` | The key that ties your server to your community. Required. Goes with `set`. | The one Huddle gives you: it starts with `hgfx.` | (empty) | Yes |
+| `huddle_verificacion` | The proof that the server is yours. Required. Goes with `sets`, because it has to be visible from outside. | The one Huddle gives you: it starts with `hgv-` | (empty) | No, if you also type it in the console |
+| `huddle_idioma` | Language of what players read and of the console messages. It's Spanish unless you change it. | `es` (Spanish) or `en` (English), in lowercase | `es` | Yes |
+| `huddle_marco` | The roleplay framework your server uses. | `auto` (finds it by itself), `ninguno` (none), `esx`, `qbcore` or `qbox` | `auto` | No, if you also type it in the console |
+| `huddle_esx_grupos` | ESX only: the ESX groups Huddle manages. | Names separated by commas, highest first: `superadmin,admin` | `admin` | No, if you also type it in the console |
+| `huddle_si_cae` | What to do if Huddle doesn't respond and there's no saved list yet. Once there is one, the list decides. | `cerrar` (close: nobody gets in, not even staff, until Huddle responds for the first time) or `abrir` (open: anyone gets in) | `cerrar` | Yes |
+| `huddle_zona` | Time zone used to show when a suspension ends in the game. | The name of yours: `America/New_York` is just an example. If it doesn't exist, the default is used | `Europe/Madrid` | Yes |
+| `huddle_mapa` | Allows the live map. You also have to turn it on in Huddle. | `1` allows it; `0` doesn't | `0` | No, if you also type it in the console |
+| `huddle_mapa_alertas` | Allows zone alerts. Needs `huddle_mapa` set to `1` and turning them on in Huddle. | `1` allows them; `0` doesn't | `0` | No, if you also type it in the console |
+| `huddle_actualizar` | The resource's automatic updates. This line wins over what Huddle says. | `1` (leave it like this) or `0`, which turns it off | `1` | No, if you also type it in the console |
+| `huddle_enlace` | The live link to Huddle. The staff desk and the map need it. | `auto` (leave it like this) or `http`, which turns it off | `auto` | Yes |
+| `huddle_url` | The Huddle Gamers address. Don't add it unless we ask you to. | Only addresses starting with `https://` | `https://huddlegamers.com` | Yes |
+| `sv_maxclients` | The server's slots. It belongs to FXServer; the Huddle queue works with this number. | A number, from 1 to 2048. Written without `set`. txAdmin puts `48` when it creates the server | `30` | Yes |
+| `onesync` | OneSync, from FXServer. Needed to freeze someone, for the map and for `/huddle_punto`. | `on` (leave it like this) or `off`, which turns it off. With txAdmin you change it in its settings, not in `server.cfg` | `on` | Yes |
 
-Everything else is set on Huddle, under **Huddle resource**: what the key can do, the allowlist role, staff roles, ACE groups, priority, reserved slots and priority minutes after a drop.
+Values are written in lowercase. After changing `server.cfg`, restart the whole server: `restart huddle` doesn't read it again.
+
+Everything else is set on Huddle, in the server window (“Allowlist and roles” and “Queue”): what the key can do, the allowlist role, staff roles, ACE groups, priority, reserved slots and priority minutes after a drop.
 
 ## ACE groups
 
@@ -168,7 +225,7 @@ Adapters live in `adaptadores/` and are deliberately small:
 
 They're posted by **Huddle RP**, the official Huddle Gamers helper. There's one for every community and Huddle runs it: no separate program and no token to keep.
 
-1. In Huddle Gamers, open **Settings > Game servers**, expand “Huddle resource” on your server and select **Install Huddle RP**. You'll see its permissions (see channels and write in them) before you accept. You need the manage helpers permission.
+1. In Huddle Gamers, open your server window, go to **Notices and channels** and press **Install Huddle RP**. You'll see its permissions (see channels and write in them) before you accept. You need the manage helpers permission.
 2. Tick **Chat notices with Huddle RP**, choose the channel for txAdmin notices, the channel for joins and leaves and which notices you want, then save.
 3. Nothing changes in `server.cfg`: the resource sends the notices with its usual requests. If Huddle RP isn't installed, the console says so once.
 
@@ -176,19 +233,27 @@ A server's notices only go to its own community. If you remove Huddle RP in Sett
 
 ## Data
 
-The resource sends Huddle the Rockstar license (`license:`) and, if present, the Cfx.re identifier (`fivem:`) of whoever connects, plus the list of linked players currently in (their player number and Huddle identifier). With chat notices on, it also sends txAdmin notices as txAdmin gives them (who issued them, the reason and the in-game name of the person affected) and who joins and leaves (only their Huddle identifier, if they have one). Nothing else: no IPs and no in-game chat. Huddle only uses that player list and those joins and leaves for people with a linked account in your community who have already joined that server; for anyone else it returns no name and no roles. To remove groups after a restart, the resource stores on your server (in its `KVP` store) the player number, license, Huddle identifier and groups of whoever is in, and deletes it when nobody is left. The list saved in `cache-lista.json` only holds SHA-256 hashes of licenses, signed by Huddle with a key derived from yours: if anyone edits it, the resource discards it. With the staff desk on, it also sends, for each player who joins, their in-game name and **fingerprints** of their identifiers (license, license 2, Discord, Cfx.re and Steam) and of up to 6 device tokens: the resource computes on your server a SHA-256 of each one mixed with a salt specific to your server that Huddle gives it, and only sends 16 bytes; never the IP or identifiers in clear. With that Huddle keeps a minimum record that's deleted one year after the last visit. While a staff member is looking, it sends the player list (number, name, ping, seconds on this session, the first 8 characters of the license fingerprint and whether they've linked their account), which Huddle doesn't store. With the map on it also sends, while a staff member is looking at it, each player's position, heading, speed, vehicle type and instance, which Huddle doesn't store either, and once an hour the 25-metre cells that 3 or more different people went through, without saying who. More in the Huddle Gamers privacy policy, sections 2.18 and 2.19.
+The resource sends Huddle the Rockstar license (`license:`) and, if present, the Cfx.re identifier (`fivem:`) of whoever connects, plus the list of linked players currently in (their player number and Huddle identifier). With chat notices on, it also sends txAdmin notices as txAdmin gives them (who issued them, the reason and the in-game name of the person affected) and who joins and leaves (only their Huddle identifier, if they have one). Nothing else: no IPs and no in-game chat. Huddle only uses that player list and those joins and leaves for people with a linked account in your community who have already joined that server; for anyone else it returns no name and no roles. To remove groups after a restart, the resource stores on your server (in its `KVP` store) the player number, license, Huddle identifier and groups of whoever is in, and deletes it when nobody is left. The list saved in `cache-lista.json` only holds SHA-256 hashes of licenses, signed by Huddle with a key derived from yours: if anyone edits it, the resource discards it. With the staff desk on, it also sends, for each player who joins, their in-game name and **fingerprints** of their identifiers (license, license 2, Discord, Cfx.re and Steam) and of up to 6 device tokens: the resource computes on your server a SHA-256 of each one mixed with a salt specific to your server that Huddle gives it, and only sends 16 bytes; never the IP or identifiers in clear. With that Huddle keeps a minimum record that's deleted one year after the last visit. While a staff member is looking, it sends the player list (number, name, ping, seconds on this session, the first 8 characters of the license fingerprint and whether they've linked their account), which Huddle doesn't store. With the map on it also sends, while a staff member is looking at it, each player's position, heading, speed, vehicle type and instance, which Huddle doesn't store either, and once an hour the 10-metre cells the game's own traffic went through, which isn't people (see “Traced plan”). With zone alerts on it also sends, only when one goes off, the rule, how many people meet it and the in-game name and number of up to 10, which Huddle keeps for 7 days (8 at most). More in the Huddle Gamers privacy policy, sections 2.18 and 2.19.
+
+From 1.9.0, `huddle` tells Huddle whether `huddle_actualizador` is running, and `huddle_actualizador` sends Huddle the installed version and when it was installed, the version of the saved copy, whether updates are on, how the last one went and why it failed, and the names (up to 20) of the `huddle` files you changed, never their contents. It sends nothing about players. It's deleted when you disconnect the resource on Huddle.
 
 ## Troubleshooting
 
 - **“The key isn't valid”**: the key was changed or the resource was disconnected on Huddle. Create a new one and update `server.cfg`.
 - **“This server isn't verified yet”**: `sets huddle_verificacion "hgv-…"` is missing from `server.cfg`, or you haven't pressed **Check** on Huddle. Use `sets` (not `set`) and restart.
 - **“This server is no longer in any Huddle community”**: it was removed from the community, for example when ownership checks arrived. The owner has to add it again and verify it; the old key no longer works.
-- **“The resource can't change ACE groups”**: the two `add_ace resource.huddle command.…` lines from the installation are missing.
+- **“The resource can't change ACE groups”**: the `exec @huddle_actualizador/huddle.cfg` line from the installation is missing. Put it at the end of `server.cfg` and restart the server.
+- **The resource isn't updating**: look at **Resource and keys > Automatic updates** on Huddle; it tells you why. Usually `huddle_actualizador` isn't running (the folder or the `exec` line is missing), some files were changed or the server can't write to `huddle`.
+- **“The huddle resource isn't working” after an update**: restart the server. If nothing changes, copy `[huddle]` from the zip over yours and restart it again. Don't delete anything: `huddle_actualizador` recognizes the copy and updates carry on by themselves.
+- **“Can't read estado.json”**: delete that file from `huddle_actualizador` and restart the server. You keep the installed version and your settings. It forgets which versions failed or were withdrawn, so it may try one of them again, always with its two signatures.
+- **“The version is installed, but it can't reach Huddle”**: the resource carries on with the last saved data (the allowlist, for 7 days), but it doesn't get what you change on Huddle. Restart the server, look in the console for the lines that start with `[huddle]` and check that the firewall lets it connect to `huddlegamers.com`.
+- **`instalada.json` or `llaves.json` is missing or damaged**: copy `[huddle]` from the zip over yours and restart the server.
 - **Nobody can join when Huddle isn't responding**: it's the first start and there's no saved list yet. Wait for it to connect once, or set `huddle_si_cae abrir` in the meantime, and switch back to `cerrar` once it works: with `abrir`, while there's no saved list, anyone gets in.
 - **Someone with the role can't join when Huddle isn't responding**: they had never joined this server with a linked account, so they aren't on the saved list. They'll get in once Huddle is back.
 - **Huddle goes down while someone is looking at the link code**: after two attempts with no answer, the resource decides with the saved list instead of waiting out the code's 10 minutes.
-- **The map says a line is missing in `server.cfg`**: add `set huddle_mapa 1` before `ensure huddle` and restart the resource.
-- **The map says it needs OneSync**: turn it on with `set onesync on` and restart the server. Without OneSync, the server doesn't know where each player is.
+- **The map says a line is missing in `server.cfg`**: add `set huddle_mapa 1` before the `exec` line and restart the whole server.
+- **Zone alerts say a line is missing in `server.cfg`**: add `set huddle_mapa_alertas 1` next to `set huddle_mapa 1` and restart the whole server.
+- **The map says it needs OneSync**: OneSync is on by default, so someone turned it off. With txAdmin, turn it on in Settings > FXServer, in the advanced settings (if you put it in `server.cfg`, txAdmin switches that line off). Without txAdmin, put `set onesync on` in `server.cfg`. Then restart the server. Without OneSync, the server doesn't know where each player is.
 
 ## Tests
 

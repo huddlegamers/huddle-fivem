@@ -29,9 +29,9 @@ function Cola:caido(usuario, ahoraMs)
   if n > 4096 then self.caidos = { [usuario] = ahoraMs } end
 end
 
-function Cola:entrar(f, prioridad, staff)
-  self.orden = self.orden + 1
-  local fila = { f = f, p = prioridad, staff = staff == true, n = self.orden }
+function Cola:entrar(f, prioridad, staff, sitio)
+  if not sitio then self.orden = self.orden + 1 end
+  local fila = { f = f, p = prioridad, staff = staff == true, n = sitio or self.orden }
   for i, x in ipairs(self.filas) do
     if x.f == f then
       self.filas[i] = fila

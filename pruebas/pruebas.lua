@@ -910,6 +910,26 @@ prueba("el latido manda el testigo de huddle_verificacion por el enlace firmado 
   igual(otros[1].testigo, nil, "un valor raro no sale")
 end)
 
+prueba("el latido dice si el ayudante está en marcha, y solo con el latido", function()
+  local cuerpos = {}
+  local a = montar(responder(function(c)
+    cuerpos[#cuerpos + 1] = c
+    return { v = 1, verificacion = "verificado", ajustes = {}, entradas = {} }
+  end))
+  Arnes.avanzar(a, 1500)
+  igual(cuerpos[1].ayudante, false, "sin la carpeta")
+  for estado, dice in pairs({ started = true, stopped = false, starting = false }) do
+    a.estados.huddle_actualizador = estado
+    local n = #cuerpos
+    Arnes.avanzar(a, 130000)
+    local ultimo
+    for i = n + 1, #cuerpos do
+      if cuerpos[i].latido then ultimo = cuerpos[i] else igual(cuerpos[i].ayudante, nil, "sin latido no va") end
+    end
+    igual(ultimo and ultimo.ayudante, dice, estado)
+  end
+end)
+
 prueba("sin verificar, el recurso avisa una vez en la consola y deja entrar a todos sin esperar", function()
   local a = montar(responder(function() return { v = 1, verificacion = "pendiente", entradas = {} } end))
   Arnes.avanzar(a, 1500)
@@ -2016,7 +2036,7 @@ prueba("sanciones: por HTTPS la lista llega con la clave y la sal, y solo se pid
   Huddle.estado.staff.sanciones = true
   Arnes.avanzar(a, 602000)
   igual(#pedidas, 1)
-  igual(pedidas[1].version, "1.8.1")
+  igual(pedidas[1].version, "1.10.0")
   igual(pedidas[1].sanciones.z, "Europe/Madrid")
   igual(Huddle.estado.san.v, 4)
   verdad(Huddle.estado.san.ix.porId["S-AAAAAA"])
@@ -2596,6 +2616,753 @@ prueba("aviso del mapa: con mucha gente se reparte entre vueltas", function()
   end
   igual(antes, 120)
   igual(mayor, 50)
+end)
+
+local function preguntar(a, quien, n)
+  local r = nil
+  local escuchas = a.manejadores["huddle:actualizador:respuesta"]
+  a.manejadores["huddle:actualizador:respuesta"] = { function(t) r = Arnes.json.decode(t) end }
+  a.invocador = quien or "huddle_actualizador"
+  TriggerEvent("huddle:actualizador:pregunta", n or 7)
+  a.invocador = nil
+  a.manejadores["huddle:actualizador:respuesta"] = escuchas
+  return r
+end
+
+local function preparar(a, cerrar, quien)
+  a.invocador = quien or "huddle_actualizador"
+  TriggerEvent("huddle:actualizador:prepara", cerrar)
+  a.invocador = nil
+end
+
+local function versionDe(fichero, patron)
+  return io.open(RAIZ .. "/" .. fichero):read("a"):match(patron)
+end
+
+prueba("T-256: el manifiesto, el Lua y el Node llevan la misma versión", function()
+  local v = versionDe("fxmanifest.lua", 'version "(%d+%.%d+%.%d+)"')
+  verdad(v)
+  igual(versionDe("servidor.lua", 'local VERSION = "([^"]+)"'), v)
+  igual(versionDe("enlace.js", 'const VERSION = "([^"]+)"'), v)
+end)
+
+prueba("T-256: los comodines cargan todas las piezas y el orden dentro de cada uno no importa", function()
+  local normal = Arnes.resolver(RAIZ)
+  local vistos, esperados = {}, {}
+  for _, x in ipairs(normal) do vistos[x] = true end
+  for _, x in ipairs({ "alertas", "cola", "lista", "mapa", "ordenes", "relevo", "sanciones", "sha256", "staff", "tarjetas", "textos" }) do esperados[#esperados + 1] = "nucleo/" .. x .. ".lua" end
+  for _, x in ipairs({ "esx", "ninguno", "qbcore", "qbox", "revivir" }) do esperados[#esperados + 1] = "adaptadores/" .. x .. ".lua" end
+  for _, x in ipairs(esperados) do verdad(vistos[x], x) end
+  igual(normal[#normal - 2], "servidor.lua")
+  igual(normal[#normal - 1], "mapa.lua")
+  igual(normal[#normal], "enlace.js")
+  igual(#normal, #esperados + 3, "ficheros de más")
+  local vuelto = {}
+  for i = #esperados, 1, -1 do
+    if esperados[i]:match("^nucleo/") then vuelto[#vuelto + 1] = esperados[i] end
+  end
+  for _, x in ipairs(normal) do if not x:match("^nucleo/") then vuelto[#vuelto + 1] = x end end
+  local a = Arnes.nuevo({ servidor = function() return 200, "{}" end, convars = { huddle_clave = CLAVE } })
+  Arnes.instalar(a)
+  Huddle = nil
+  Arnes.cargar(a, RAIZ, vuelto)
+  Arnes.avanzar(a, 1500)
+  igual(preguntar(a).vivo, true)
+  verdad(Huddle.adaptadores.esx.revivir, "revivir completa los marcos")
+end)
+
+prueba("T-256: solo el ayudante pregunta o prepara; un jugador u otro recurso, no", function()
+  local a = montar(function() return 0, "" end)
+  Arnes.avanzar(a, 1500)
+  igual(preguntar(a, "otro_recurso"), nil)
+  igual(preguntar(a, "huddle"), nil)
+  local r = nil
+  a.manejadores["huddle:actualizador:respuesta"] = { function() r = true end }
+  a.invocador = nil
+  TriggerEvent("huddle:actualizador:pregunta", 1)
+  igual(r, nil, "sin recurso que lo pida")
+  preparar(a, true, "otro_recurso")
+  igual(Huddle.estado.preparado, nil)
+  igual(Huddle.estado.cerrando, nil)
+  TriggerEvent("huddle:actualizador:prepara", true)
+  igual(Huddle.estado.cerrando, nil)
+  igual(preguntar(a, nil, 42).n, 42)
+end)
+
+prueba("T-256: la señal de vida dice la versión cargada, si las vueltas siguen y si ha contestado Huddle", function()
+  local contesta = false
+  local a = montar(function() if contesta then return 401, "" end return 0, "" end)
+  igual(preguntar(a).vivo, false, "aún no ha dado una vuelta")
+  Arnes.avanzar(a, 1500)
+  local r = preguntar(a)
+  igual(r.v, versionDe("fxmanifest.lua", 'version "(%d+%.%d+%.%d+)"'))
+  igual(r.de, "lua")
+  igual(r.vivo, true)
+  igual(r.contacto, false, "Huddle caído")
+  contesta = true
+  Arnes.avanzar(a, 12000)
+  igual(preguntar(a).contacto, true)
+  a.hilos = {}
+  a.reloj = a.reloj + 11000
+  igual(preguntar(a).vivo, false, "bucle parado")
+end)
+
+prueba("T-256: sin mapa.lua no hay señal de vida", function()
+  local a = Arnes.nuevo({ servidor = function() return 0, "" end, convars = { huddle_clave = CLAVE } })
+  Arnes.instalar(a)
+  Huddle = nil
+  local orden = {}
+  for _, x in ipairs(Arnes.resolver(RAIZ)) do if x ~= "mapa.lua" then orden[#orden + 1] = x end end
+  Arnes.cargar(a, RAIZ, orden)
+  Arnes.avanzar(a, 1500)
+  igual(preguntar(a).vivo, false)
+end)
+
+prueba("T-256: el momento seguro cuenta a quien conecta, a quien carga, la cola, los envíos y el reinicio de txAdmin", function()
+  local a = montar(responder(function(c)
+    return { entradas = entradaDe(c, function(e) return { f = e.f, t = "dentro", usuario = "01JU" .. e.f, prioridad = 0, grupos = {} } end) }
+  end), { huddle_clave = CLAVE, sv_maxclients = "1" })
+  Arnes.avanzar(a, 1500)
+  igual(preguntar(a).conectando, 0)
+  local d = Arnes.conectar(a, 70001, { license = LIC_A })
+  igual(preguntar(a).conectando, 1)
+  Arnes.avanzar(a, 3000)
+  verdad(d.hecho)
+  igual(preguntar(a).conectando, 1, "cargando")
+  Arnes.unir(a, 70001, 1)
+  igual(preguntar(a).conectando, 0)
+  Arnes.conectar(a, 70002, { license = LIC_B })
+  Arnes.avanzar(a, 3000)
+  local r = preguntar(a)
+  igual(r.cola, 1)
+  igual(r.conectando, 1)
+  igual(r.envio, false)
+  local mapa = Huddle.mapa.actual
+  for _, x in ipairs({ { Huddle.estado, "enEnvio", {} }, { Huddle.estado.staff, "enviando", {} }, { mapa, "envio", {} }, { Huddle.estado, "avisos", { { t = "anuncio" } } } }) do
+    local antes = x[1][x[2]]
+    x[1][x[2]] = x[3]
+    igual(preguntar(a).envio, true, x[2])
+    x[1][x[2]] = antes
+  end
+  igual(r.reinicio, nil)
+  Arnes.disparar(a, "txAdmin:events:scheduledRestart", "", { secondsRemaining = 240 })
+  verdad(preguntar(a).reinicio >= 238)
+end)
+
+local function llenoConCola(a)
+  for i, lic in ipairs({ LIC_A, LIC_B, LIC_C }) do
+    a.jugadores[70000 + i] = nil
+    a.espera = a.espera or {}
+    a.espera[i] = Arnes.conectar(a, 70000 + i, { license = lic })
+    Arnes.avanzar(a, 1500)
+  end
+end
+
+prueba("T-256: al preparar con gente en la cola se les cierra con el mensaje y al volver recuperan su sitio", function()
+  local plazas = { sv_maxclients = "1", huddle_clave = CLAVE }
+  local a = montar(responder(function(c)
+    return { entradas = entradaDe(c, function(e) return { f = e.f, t = "dentro", usuario = "01JU" .. e.licencia:sub(9, 12), prioridad = 0, grupos = {} } end) }
+  end), plazas)
+  a.dentro[1] = true
+  llenoConCola(a)
+  igual(Huddle.colaActual:total(), 3)
+  preparar(a, true)
+  Arnes.avanzar(a, 100)
+  for _, d in ipairs(a.espera) do
+    igual(d.hecho, true)
+    verdad(d.motivo:find("se está actualizando", 1, true), "mensaje")
+  end
+  local nuevo = Arnes.conectar(a, 70009, { license = "license:" .. string.rep("9", 40) })
+  Arnes.avanzar(a, 200)
+  verdad(nuevo.motivo:find("guardamos tu sitio", 1, true), "quien llega mientras se cierra")
+  Arnes.reiniciar(a, RAIZ)
+  igual(a.kvp["huddle:relevo"], nil, "se borra al leerlo")
+  Arnes.avanzar(a, 1500)
+  Arnes.conectar(a, 70101, { license = "license:" .. string.rep("9", 40) })
+  Arnes.avanzar(a, 1500)
+  for i, lic in ipairs({ LIC_C, LIC_B, LIC_A }) do
+    Arnes.conectar(a, 70200 + i, { license = lic })
+    Arnes.avanzar(a, 1500)
+  end
+  igual(Huddle.colaActual:puesto(70203), 1, "LIC_A era el primero")
+  igual(Huddle.colaActual:puesto(70202), 2)
+  igual(Huddle.colaActual:puesto(70201), 3)
+  igual(Huddle.colaActual:puesto(70101), 4, "el nuevo, detrás")
+end)
+
+prueba("T-256: a quien se le ha cerrado la conexión no se le contesta otra vez", function()
+  local a = montar(responder(function(c)
+    return { entradas = entradaDe(c, function(e) return { f = e.f, t = "dentro", usuario = "01JU" .. e.f, prioridad = 0, grupos = {} } end) }
+  end), { sv_maxclients = "1", huddle_clave = CLAVE })
+  a.dentro[1] = true
+  llenoConCola(a)
+  preparar(a, true)
+  Arnes.avanzar(a, 100)
+  local dichos = {}
+  for i, d in ipairs(a.espera) do
+    igual(d.hecho, true)
+    d.hecho = false
+    dichos[i] = #d.avisos
+  end
+  a.dentro[1] = nil
+  Arnes.avanzar(a, 12000)
+  for i, d in ipairs(a.espera) do
+    igual(d.hecho, false)
+    igual(#d.avisos, dichos[i])
+  end
+end)
+
+prueba("T-256: pasados 3 minutos el sitio se pierde y a los 5 el relevo entero", function()
+  dofile(RAIZ .. "/nucleo/relevo.lua")
+  local r = { v = 1, en = 1000, c = { LIC_A }, s = {}, z = {}, a = {}, t = {}, m = {} }
+  igual(Huddle.relevo.leer(Arnes.json.encode(r), 1300).total, 1)
+  igual(Huddle.relevo.leer(Arnes.json.encode(r), 1301), nil)
+  igual(Huddle.relevo.leer(Arnes.json.encode(r), 999), nil, "del futuro")
+  for _, malo in ipairs({ "", "{", "[]", "3", '{"v":2,"en":1000}', '{"v":1}', '{"v":1,"en":"x"}' }) do igual(Huddle.relevo.leer(malo, 1000), nil, malo) end
+  local raro = Huddle.relevo.leer('{"v":1,"en":1000,"c":[1,"x",{}],"s":[1,{"f":-1}],"z":3,"a":[{"f":1,"l":"x"}],"t":["x"],"m":[{"t":"z"}]}', 1000)
+  igual(raro.total, 0)
+  igual(next(raro.jugadores), nil)
+  igual(#raro.movimientos, 0)
+  local function conAviso(campos)
+    local x = { titulo = "a", texto = "b", pista = "c" }
+    for k, v in pairs(campos) do x[k] = v end
+    r.a = { { f = 1, l = LIC_A, i = x.i or "2000000000000001", x = { titulo = x.titulo, texto = x.texto, pista = x.pista } } }
+    return #Huddle.relevo.leer(Arnes.json.encode(r), 1000).jugadores[1].avisos
+  end
+  igual(conAviso({}), 1)
+  for _, malo in ipairs({ { titulo = 3 }, { titulo = string.rep("a", 201) }, { texto = 3 }, { texto = string.rep("a", 2001) }, { pista = 3 }, { i = "no-hex" } }) do igual(conAviso(malo), 0) end
+  local a = montar(responder(function(c)
+    return { entradas = entradaDe(c, function(e) return { f = e.f, t = "dentro", usuario = "01JU" .. e.f, prioridad = 0, grupos = {} } end) }
+  end), { sv_maxclients = "1", huddle_clave = CLAVE })
+  a.dentro[1] = true
+  llenoConCola(a)
+  preparar(a, true)
+  Arnes.reiniciar(a, RAIZ)
+  Arnes.avanzar(a, 181000)
+  Arnes.conectar(a, 70301, { license = LIC_C })
+  Arnes.avanzar(a, 1500)
+  Arnes.conectar(a, 70302, { license = LIC_A })
+  Arnes.avanzar(a, 1500)
+  igual(Huddle.colaActual:puesto(70301), 1)
+end)
+
+prueba("T-256: el cierre se quita solo si el ayudante no llega a reiniciar, y sin preparar no hay relevo", function()
+  local a = montar(responder(function(c)
+    return { entradas = entradaDe(c, function(e) return { f = e.f, t = "dentro", usuario = "01JU" .. e.f, prioridad = 0, grupos = {} } end) }
+  end), { huddle_clave = CLAVE, sv_maxclients = "8" })
+  Arnes.avanzar(a, 1500)
+  preparar(a, true)
+  Arnes.avanzar(a, 15100)
+  local d = Arnes.conectar(a, 70001, { license = LIC_A })
+  Arnes.avanzar(a, 3000)
+  igual(d.hecho, true)
+  igual(d.motivo, nil, "entra")
+  Arnes.unir(a, 70001, 1)
+  for _, fn in ipairs(a.manejadores["onResourceStop"]) do fn("huddle") end
+  igual(a.kvp["huddle:relevo"], nil)
+end)
+
+prueba("T-256: congelados, avisos sin aceptar, tiempo de sesión y quien estaba cargando pasan a la versión nueva", function()
+  local a, en = conStaff()
+  a.convars.onesync = "on"
+  entrar(a, en, 5, { license = LIC_A })
+  entrar(a, en, 6, { license = LIC_B })
+  recibir(a, { t = "orden", o = ordenStaff("avisar", 5, Arnes.json.encode({ texto = "Uno", por = "Rafa" }), "2000000000000001") })
+  recibir(a, { t = "orden", o = ordenStaff("avisar", 5, Arnes.json.encode({ texto = "Dos", por = "Rafa" }), "2000000000000002") })
+  recibir(a, { t = "orden", o = ordenStaff("congelar", 5, "{}", "2000000000000003") })
+  igual(Huddle.estado.congelados[5], true)
+  Arnes.disparar(a, "huddle:aviso:entendido", 5, "2000000000000001")
+  local desde = Huddle.estado.jugadores[5].desde
+  verdad(desde)
+  Huddle.estado.temporales[70007] = { usuario = "01JCARGANDO", licencia = LIC_C, staff = true, sabeMapa = 2 }
+  Huddle.estado.enCamino[70007] = a.reloj
+  Huddle.estado.movimientos = { { t = "e", u = "01JX" } }
+  a.jugadores[6].ids.license = "license:" .. string.rep("6", 40)
+  preparar(a, false)
+  igual(Huddle.estado.cerrando, nil)
+  local congeladas = #a.congelados
+  Arnes.reiniciar(a, RAIZ)
+  igual(Huddle.estado.congelados[5], true)
+  igual(Huddle.estado.congelados[6], nil)
+  igual(Huddle.estado.jugadores[5].desde, desde)
+  igual(Huddle.estado.jugadores[6], nil, "otra persona con el mismo número")
+  igual(#Huddle.estado.movimientos, 1)
+  igual(#a.congelados, congeladas + 1)
+  igual(a.congelados[#a.congelados].activo, true)
+  local antes = #a.cliente
+  Arnes.disparar(a, "huddle:listo", 6)
+  igual(#a.cliente, antes, "nada para quien no toca")
+  Arnes.disparar(a, "huddle:listo", 5)
+  igual(#a.cliente, antes + 2)
+  igual(a.cliente[antes + 1].nombre, "huddle:congelar")
+  igual(a.cliente[antes + 1].args[1], true)
+  igual(a.cliente[antes + 2].args[1], "2000000000000002")
+  igual(a.cliente[antes + 2].args[3], "Dos")
+  Arnes.disparar(a, "huddle:listo", 5)
+  igual(#a.cliente, antes + 2, "una sola vez")
+  a.jugadores[70007] = { ids = { license = LIC_C }, vivo = true, nombre = "Carga" }
+  Arnes.unir(a, 70007, 7)
+  igual(Huddle.estado.jugadores[7].usuario, "01JCARGANDO")
+  igual(Huddle.estado.jugadores[7].staff, true)
+  igual(Huddle.estado.jugadores[7].sabeMapa, 2, "lo que sabe del mapa y de las alertas")
+end)
+
+prueba("T-256: el relevo de una persona no pasa a otra que tenga su número", function()
+  local a, en = conStaff()
+  a.convars.onesync = "on"
+  entrar(a, en, 5, { license = LIC_A })
+  Arnes.avanzar(a, 3000)
+  a.kvp["huddle:relevo"] = Arnes.json.encode({ v = 1, en = a.epoca, c = {}, s = { { f = 5, l = LIC_B, d = 1 } }, z = { { f = 5, l = LIC_B } }, a = {}, t = {}, m = {} })
+  Arnes.reiniciar(a, RAIZ)
+  igual(Huddle.estado.jugadores[5].licencia, LIC_A)
+  igual(Huddle.estado.congelados[5], nil)
+  verdad(Huddle.estado.jugadores[5].desde ~= 1)
+end)
+
+prueba("T-256: si el cliente no avisa, los avisos y el congelado vuelven solos a los 10 segundos", function()
+  local a, en = conStaff()
+  a.convars.onesync = "on"
+  entrar(a, en, 5, { license = LIC_A })
+  Huddle.estado.congelados[5] = true
+  preparar(a, false)
+  Arnes.reiniciar(a, RAIZ)
+  local function veces()
+    local n = 0
+    for _, e in ipairs(a.cliente) do if e.nombre == "huddle:congelar" then n = n + 1 end end
+    return n
+  end
+  igual(veces(), 0)
+  Arnes.avanzar(a, 10100)
+  igual(veces(), 1)
+end)
+
+prueba("T-256: el cliente se descongela al parar el recurso y avisa cuando está listo", function()
+  local a = Arnes.nuevo({ servidor = function() return 0, "" end })
+  Arnes.instalar(a)
+  local servidor, quieto = {}, nil
+  _G.TriggerServerEvent = function(n) servidor[#servidor + 1] = n end
+  _G.PlayerPedId = function() return 1 end
+  _G.FreezeEntityPosition = function(_, v) quieto = v end
+  _G.BeginTextCommandThefeedPost = function() end
+  _G.AddTextComponentSubstringPlayerName = function() end
+  _G.EndTextCommandThefeedPostTicker = function() end
+  _G.DisableControlAction = function() end
+  dofile(RAIZ .. "/cliente.lua")
+  igual(servidor[1], "huddle:listo")
+  a.manejadores["huddle:congelar"][1](true, "x")
+  igual(quieto, true)
+  a.manejadores["onResourceStop"][1]("otro")
+  igual(quieto, true)
+  a.manejadores["onResourceStop"][1]("huddle")
+  igual(quieto, false)
+end)
+
+prueba("T-256: Huddle avisa de una versión por el enlace y el recurso se lo pasa al ayudante", function()
+  local a, en = conStaff()
+  local n = 0
+  AddEventHandler("huddle:actualizador:mira", function() n = n + 1 end)
+  recibir(a, { t = "actualiza" })
+  igual(n, 1)
+end)
+
+local ANTERIOR = os.getenv("RAIZ_ANTERIOR")
+
+prueba("T-256: la versión nueva lee lo que dejó la anterior y la anterior arranca con lo que deja la nueva" .. (ANTERIOR and "" or " (formato)"), function()
+  local function datosDe(raiz)
+    local a = Arnes.nuevo({ servidor = responder(function(c)
+      return { entradas = entradaDe(c, function(e) return { f = e.f, t = "dentro", usuario = "01JUSUARIO0001", staff = true, prioridad = 1, grupos = { "hg_ems" } } end) }
+    end), convars = { huddle_clave = CLAVE, sv_maxclients = "8" } })
+    Arnes.instalar(a)
+    Huddle = nil
+    Arnes.cargar(a, raiz)
+    local d = Arnes.conectar(a, 70001, { license = LIC_A })
+    Arnes.avanzar(a, 3000)
+    verdad(d.hecho)
+    Arnes.unir(a, 70001, 1)
+    Huddle.estado.congelados[1] = true
+    return a
+  end
+  local a = datosDe(ANTERIOR or RAIZ)
+  Arnes.reiniciar(a, RAIZ)
+  igual(Huddle.estado.jugadores[1].usuario, "01JUSUARIO0001")
+  igual(Huddle.estado.jugadores[1].staff, true)
+  Arnes.avanzar(a, 3000)
+  igual(preguntar(a).vivo, true)
+  local b = datosDe(RAIZ)
+  preparar(b, false)
+  Arnes.reiniciar(b, ANTERIOR or RAIZ)
+  Arnes.avanzar(b, 12000)
+  igual(Huddle.estado.jugadores[1].usuario, "01JUSUARIO0001")
+  local d = Arnes.conectar(b, 70002, { license = LIC_B })
+  Arnes.avanzar(b, 3000)
+  igual(d.hecho, true)
+  igual(d.motivo, nil)
+end)
+
+local function alertasDe(r, extra)
+  local t = { t = "alertas", v = 3, o = 0, z = { { 0, 0, 100, 100 }, { 1000, 0, 100, 100 } }, r = r }
+  for k, v in pairs(extra or {}) do t[k] = v end
+  return t
+end
+
+local function pt(f, x, y, mas)
+  local p = { f = f, x = x, y = y, z = 30, vel = 0, tipo = 0, inst = 0 }
+  for k, v in pairs(mas or {}) do p[k] = v end
+  return p
+end
+
+prueba("alertas: «más de N» salta una vez al pasar el tope y otra solo si baja y vuelve a subir, una por minuto y zona", function()
+  local a = Huddle.alertas.nueva(alertasDe({ { z = 1, t = "gente", n = 2 } }))
+  local tres = { pt(1, 5, 5), pt(2, 6, 6), pt(3, 100, 100), pt(4, 101, 5) }
+  igual(#Huddle.alertas.evaluar(a, { tres[1], tres[2] }, 0, 0), 0, "2 no son más de 2")
+  local r = Huddle.alertas.evaluar(a, tres, 2000, 0)
+  igual(#r, 1)
+  igual(r[1].v, 3)
+  igual(r[1].r, 1)
+  igual(r[1].n, 3)
+  igual(table.concat(r[1].j, ","), "1,2,3")
+  for i = 2, 60 do igual(#Huddle.alertas.evaluar(a, tres, i * 2000, 0), 0, "sigue igual") end
+  Huddle.alertas.evaluar(a, {}, 122000, 0)
+  igual(#Huddle.alertas.evaluar(a, tres, 124000, 0), 1, "volvió a subir")
+  Huddle.alertas.evaluar(a, {}, 126000, 0)
+  igual(#Huddle.alertas.evaluar(a, tres, 128000, 0), 0, "menos de un minuto")
+  igual(#Huddle.alertas.evaluar(a, tres, 184000, 0), 1, "sigue pasando al cumplirse el minuto")
+end)
+
+prueba("alertas: no cuentan otra instancia, sin posición ni el interior hondo", function()
+  local a = Huddle.alertas.nueva(alertasDe({ { z = 1, t = "gente", n = 1 } }))
+  igual(#Huddle.alertas.evaluar(a, { pt(1, 5, 5), pt(2, 5, 5, { inst = 3 }), pt(3, 5, 5, { sin = true }), pt(4, 5, 5, { z = -61 }) }, 0, 0), 0)
+  igual(#Huddle.alertas.evaluar(a, { pt(1, 5, 5), pt(4, 5, 5, { z = -60 }) }, 2000, 0), 1)
+end)
+
+prueba("alertas: «entra alguien» no salta con quien ya estaba, junta a los del mismo minuto y respeta el horario", function()
+  local a = Huddle.alertas.nueva(alertasDe({ { z = 1, t = "entra", de = 1320, a = 360 } }, { o = 60 }))
+  igual(#Huddle.alertas.evaluar(a, { pt(1, 5, 5), pt(2, 500, 5) }, 0, 1300), 0, "ya estaba")
+  local r = Huddle.alertas.evaluar(a, { pt(1, 5, 5), pt(2, 5, 5) }, 2000, 1300)
+  igual(table.concat(r[1].j, ","), "2")
+  igual(#Huddle.alertas.evaluar(a, { pt(1, 5, 5), pt(2, 5, 5), pt(3, 5, 5) }, 4000, 1300), 0)
+  igual(#Huddle.alertas.evaluar(a, { pt(1, 5, 5), pt(2, 5, 5), pt(4, 5, 5) }, 6000, 1300), 0)
+  r = Huddle.alertas.evaluar(a, { pt(1, 5, 5) }, 62000, 1300)
+  igual(table.concat(r[1].j, ","), "3,4", "los dos del minuto")
+  igual(#Huddle.alertas.evaluar(a, { pt(1, 5, 5), pt(9, 5, 5) }, 200000, 300), 0, "a las 6:00 locales ya no")
+  verdad(Huddle.alertas.enHora(1320, 360, 1320) and Huddle.alertas.enHora(1320, 360, 359) and not Huddle.alertas.enHora(1320, 360, 360) and not Huddle.alertas.enHora(1320, 360, 1319))
+  verdad(Huddle.alertas.enHora(60, 120, 60) and not Huddle.alertas.enHora(60, 120, 120) and Huddle.alertas.enHora(nil, nil, 5))
+end)
+
+prueba("alertas: velocidad y aire, 10 jugadores como mucho y una regla no tapa a la otra", function()
+  local a = Huddle.alertas.nueva(alertasDe({ { z = 1, t = "vel", n = 120 }, { z = 1, t = "aire" }, { z = 2, t = "aire" } }))
+  local gente = {}
+  for i = 1, 14 do gente[i] = pt(i, 5, 5, { vel = 61, tipo = 1 }) end
+  gente[15] = pt(15, 5, 5, { vel = 60, tipo = 1 })
+  gente[16] = pt(16, 5, 5, { vel = 90, tipo = 0 })
+  gente[17] = pt(17, 5, 5, { vel = 20, tipo = 3 })
+  gente[18] = pt(18, 5, 5, { vel = 4, tipo = 3 })
+  gente[19] = pt(19, 1050, 5, { vel = 20, tipo = 3 })
+  local r = Huddle.alertas.evaluar(a, gente, 0, 0)
+  igual(#r, 2, "una por zona")
+  igual(r[1].r, 1)
+  igual(r[1].n, 14)
+  igual(#r[1].j, 10)
+  igual(r[2].r, 3)
+  r = Huddle.alertas.evaluar(a, gente, 60000, 0)
+  igual(#r, 1)
+  igual(r[1].r, 2, "la segunda, al minuto")
+  igual(table.concat(r[1].j, ","), "17")
+  igual(#Huddle.alertas.evaluar(a, gente, 120000, 0), 0)
+end)
+
+prueba("alertas: una configuración rota o vacía no arranca nada", function()
+  igual(Huddle.alertas.nueva({ v = 1 }), nil)
+  igual(Huddle.alertas.nueva({ v = 1, z = {}, r = {} }), nil)
+  igual(Huddle.alertas.nueva({ v = 1, z = { { 0, 0, 1, 1 } }, r = { { z = 2, t = "aire" }, { z = 1, t = "otra" }, { z = 1, t = "gente" }, "x" } }), nil)
+  local a = Huddle.alertas.nueva(alertasDe({ { z = 1, t = "aire" }, { z = 9, t = "aire" }, { z = 1, t = "vel", n = 50 } }))
+  igual(#a.zonas[1].reglas, 2)
+  igual(a.zonas[1].reglas[2].i, 3, "conserva el número de la regla")
+end)
+
+prueba("alertas: apagadas de serie; hacen falta la convar y las reglas de Huddle, y sin las dos no se lee a nadie", function()
+  local a, en = conMapa({ { x = 5, y = 5 } })
+  recibir(a, MAPA_SI)
+  Arnes.avanzar(a, 1200)
+  igual(deTipo(en, "mapae")[1].al, false)
+  recibir(a, alertasDe({ { z = 1, t = "gente", n = 1 } }))
+  Arnes.avanzar(a, 20000)
+  igual(a.lecturas or 0, 0, "sin la convar no se lee")
+  a.convars.huddle_mapa_alertas = "1"
+  Arnes.avanzar(a, 5000)
+  igual(deTipo(en, "mapae")[2].al, true, "la convar se nota sin reiniciar")
+  verdad((a.lecturas or 0) > 0)
+  igual(#deTipo(en, "alerta"), 0, "una persona no es más de una")
+  igual(#en.tramas, 0, "vigilar no manda posiciones")
+  local b, en2 = conMapa({ { x = 5, y = 5 } }, { huddle_mapa_alertas = "1" })
+  recibir(b, MAPA_SI)
+  Arnes.avanzar(b, 20000)
+  igual(b.lecturas or 0, 0, "sin reglas no se lee")
+  igual(#en2.tramas, 0)
+end)
+
+prueba("alertas: sale la alerta con nombre y número, sin coordenadas, y se apagan al quitar las reglas, el permiso o la convar", function()
+  local a, en = conMapa({ { x = 5, y = 5 }, { x = 6, y = 6 }, { x = 5000, y = 6 } }, { huddle_mapa_alertas = "1" })
+  recibir(a, MAPA_SI)
+  recibir(a, alertasDe({ { z = 1, t = "gente", n = 1 } }))
+  Arnes.avanzar(a, 5000)
+  local m = deTipo(en, "alerta")
+  igual(#m, 1)
+  igual(m[1].v, 3)
+  igual(m[1].r, 1)
+  igual(m[1].n, 2)
+  igual(#m[1].j, 2)
+  igual(m[1].j[1][1], 1)
+  igual(m[1].j[1][2], "Jugador1")
+  igual(#m[1].j[1], 2, "solo número y nombre")
+  for _, k in ipairs({ "x", "y", "z", "p", "id" }) do igual(m[1][k], nil) end
+  igual(#en.tramas, 0)
+  local function quieto(que)
+    local n = a.lecturas
+    Arnes.avanzar(a, 10000)
+    igual(a.lecturas, n, que)
+  end
+  recibir(a, { t = "alertas", v = 4 })
+  Arnes.avanzar(a, 1200)
+  quieto("sin reglas")
+  recibir(a, alertasDe({ { z = 1, t = "gente", n = 1 } }))
+  Arnes.avanzar(a, 5000)
+  igual(#deTipo(en, "alerta"), 2)
+  a.convars.huddle_mapa_alertas = "0"
+  Arnes.avanzar(a, 1200)
+  quieto("sin la convar")
+  a.convars.huddle_mapa_alertas = "1"
+  Arnes.avanzar(a, 5000)
+  recibir(a, { t = "permisos", panel = true, ordenes = true, mapa = false, nombre = "Bahía Cobalto" })
+  Arnes.avanzar(a, 1200)
+  quieto("sin permiso")
+  recibir(a, alertasDe({ { z = 1, t = "gente", n = 1 } }))
+  Arnes.avanzar(a, 1200)
+  quieto("unas reglas sin permiso no valen")
+  recibir(a, MAPA_SI)
+  Arnes.avanzar(a, 1200)
+  quieto("hay que volver a mandar las reglas")
+end)
+
+prueba("alertas: con alguien mirando se aprovecha la misma lectura, y si el tick va mal también descansan", function()
+  local gente = {}
+  for i = 1, 200 do gente[i] = { x = i * 40, y = -i } end
+  local a, en = conMapa(gente, { huddle_mapa_alertas = "1" })
+  recibir(a, MAPA_SI)
+  recibir(a, { t = "mapa", n = 0, cada = 2000, sc = 1000 })
+  Arnes.avanzar(a, 20000)
+  local solo, tramas = a.lecturas, #en.tramas
+  recibir(a, alertasDe({ { z = 1, t = "gente", n = 1 } }))
+  Arnes.avanzar(a, 20000)
+  verdad(a.lecturas - solo <= solo + 200, "ni una lectura de más: " .. a.lecturas - solo .. " frente a " .. solo)
+  verdad(math.abs(#en.tramas - 2 * tramas) <= 1)
+  recibir(a, { t = "mapa", n = 0, cada = 0, sc = 0 })
+  Arnes.avanzar(a, 3000)
+  local mal, racha = 0, 0
+  for _ = 1, 200 do
+    local antes = a.lecturas
+    Arnes.paso(a, 300)
+    racha = a.lecturas == antes and racha + 1 or 0
+    mal = math.max(mal, racha)
+  end
+  verdad(mal >= 60, "descansa 30 s: " .. mal)
+  igual(#deTipo(en, "mapap"), 0, "sin nadie mirando no se dice")
+end)
+
+local function multitud(cuantos, k, todos)
+  local puntos = {}
+  for i = 1, cuantos do puntos[i] = pt(i, todos and 5 or (i * 37 + k * 91) % 8000, todos and 5 or (i * 53 + k * 17) % 4000, { vel = (i * 7 + k) % 100, tipo = i % 5 }) end
+  return puntos
+end
+
+local function muchasReglas(juntas)
+  local z, r = {}, {}
+  for i = 1, 16 do
+    z[i] = juntas and { i, 0, 7999, 4000 } or { (i - 1) * 500, 0, 499, 4000 }
+    r[i] = ({ { z = i, t = "gente", n = 5 }, { z = i, t = "entra", de = 60, a = 1200 }, { z = i, t = "vel", n = 100 }, { z = i, t = "aire" } })[i % 4 + 1]
+  end
+  return { v = 1, o = 0, z = z, r = r }
+end
+
+prueba("T-259: repartida en trozos de cualquier tamaño, la evaluación da lo mismo que de una vez", function()
+  for _, trabajo in ipairs({ 1, 7, 333 }) do
+    local junta, trozos = Huddle.alertas.nueva(muchasReglas(false)), Huddle.alertas.nueva(muchasReglas(false))
+    for k = 1, 40 do
+      local puntos = multitud(120, k * 3)
+      local esperado, r = Huddle.alertas.evaluar(junta, puntos, k * 21000, k * 40), {}
+      local e, hecho, vueltas = Huddle.alertas.empezar(trozos, puntos, k * 21000, k * 40), false, 0
+      while not hecho do
+        local x
+        x, hecho = Huddle.alertas.seguir(e, trabajo)
+        if x then r[#r + 1] = x end
+        vueltas = vueltas + 1
+        verdad(vueltas < 100000, "no acaba")
+      end
+      igual(Arnes.json.encode(r), Arnes.json.encode(esperado), trabajo .. "/" .. k)
+    end
+  end
+end)
+
+prueba("T-259: de más de 10 personas salen las 10 de número más bajo, en orden, y la cuenta entera", function()
+  local a = Huddle.alertas.nueva(alertasDe({ { z = 1, t = "gente", n = 1 } }))
+  local puntos = {}
+  for i = 1, 37 do puntos[i] = pt((i * 23) % 97 + 1, 5, 5) end
+  local todos = {}
+  for i, p in ipairs(puntos) do todos[i] = p.f end
+  table.sort(todos)
+  local r = Huddle.alertas.evaluar(a, puntos, 0, 0)
+  igual(r[1].n, 37)
+  igual(table.concat(r[1].j, ","), table.concat(todos, ",", 1, 10))
+end)
+
+prueba("T-259: volver a recibir la configuración no repite una alerta que ya saltó, aunque cambien otras reglas o el número de la suya", function()
+  local dentro = { pt(1, 5, 5), pt(2, 6, 6), pt(3, 1050, 5, { vel = 20, tipo = 3 }) }
+  local reglas = { { z = 1, t = "gente", n = 1 }, { z = 1, t = "entra" }, { z = 2, t = "aire" } }
+  local a = Huddle.alertas.nueva(alertasDe(reglas))
+  igual(#Huddle.alertas.evaluar(a, dentro, 0, 0), 2)
+  for i = 1, 5 do
+    a = Huddle.alertas.nueva(alertasDe(reglas, { v = 3 + i }), a)
+    igual(#Huddle.alertas.evaluar(a, dentro, i * 70000, 0), 0, "igual " .. i)
+  end
+  a = Huddle.alertas.nueva(alertasDe({ { z = 2, t = "vel", n = 300 }, { z = 2, t = "aire" }, { z = 1, t = "gente", n = 1 }, { z = 1, t = "entra" } }, { v = 9 }), a)
+  igual(#Huddle.alertas.evaluar(a, dentro, 420000, 0), 0, "con otra regla delante")
+  dentro[4] = pt(4, 7, 7)
+  local r = Huddle.alertas.evaluar(a, dentro, 422000, 0)
+  igual(#r, 1, "quien entra de nuevo sí avisa")
+  igual(r[1].r, 4)
+  igual(table.concat(r[1].j, ","), "4")
+  a = Huddle.alertas.nueva(alertasDe({ { z = 1, t = "gente", n = 2 } }, { v = 10 }), a)
+  igual(#Huddle.alertas.evaluar(a, dentro, 490000, 0), 1, "una regla distinta es otra regla")
+  a = Huddle.alertas.nueva(alertasDe({ { z = 1, t = "gente", n = 2 } }, { v = 11, z = { { 0, 0, 101, 100 } } }), a)
+  igual(#Huddle.alertas.evaluar(a, dentro, 560000, 0), 1, "una zona movida es otra zona")
+end)
+
+prueba("T-259: el minuto por zona y lo que estaba pendiente siguen al reenviar la configuración", function()
+  local reglas = { { z = 1, t = "entra" } }
+  local a = Huddle.alertas.nueva(alertasDe(reglas))
+  Huddle.alertas.evaluar(a, {}, 0, 0)
+  igual(#Huddle.alertas.evaluar(a, { pt(1, 5, 5) }, 2000, 0), 1)
+  igual(#Huddle.alertas.evaluar(a, { pt(1, 5, 5), pt(2, 5, 5) }, 4000, 0), 0, "dentro del minuto espera")
+  a = Huddle.alertas.nueva(alertasDe(reglas, { v = 4 }), a)
+  igual(#Huddle.alertas.evaluar(a, { pt(1, 5, 5), pt(2, 5, 5) }, 6000, 0), 0)
+  local r = Huddle.alertas.evaluar(a, { pt(1, 5, 5), pt(2, 5, 5) }, 62000, 0)
+  igual(table.concat(r[1].j, ","), "2")
+  igual(r[1].v, 4)
+end)
+
+prueba("T-259: dos zonas con el mismo sitio no se cambian lo que ya saltó al reenviar la configuración", function()
+  local rect = { 0, 0, 10, 10 }
+  local t = { v = 1, o = 0, z = { rect, rect, rect }, r = { { z = 1, t = "gente", n = 50 }, { z = 2, t = "gente", n = 1 }, { z = 3, t = "gente", n = 60 } } }
+  local g = { pt(1, 5, 5), pt(2, 5, 5), pt(3, 5, 5) }
+  local a = Huddle.alertas.nueva(t)
+  igual(#Huddle.alertas.evaluar(a, g, 0, 0), 1)
+  for i = 1, 5 do
+    a = Huddle.alertas.nueva(t, a)
+    igual(#Huddle.alertas.evaluar(a, g, i * 70000, 0), 0, "reenvío " .. i)
+  end
+end)
+
+prueba("T-259: tras un corte del enlace no se repite la alerta; al apagarlas y encenderlas se empieza de cero", function()
+  local a, en = conMapa({ { x = 5, y = 5 }, { x = 6, y = 6 } }, { huddle_mapa_alertas = "1" })
+  local reglas = alertasDe({ { z = 1, t = "gente", n = 1 } })
+  recibir(a, MAPA_SI)
+  recibir(a, reglas)
+  Arnes.avanzar(a, 5000)
+  igual(#deTipo(en, "alerta"), 1)
+  recibir(a, reglas)
+  Arnes.avanzar(a, 70000)
+  igual(#deTipo(en, "alerta"), 1, "reenviada")
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "cerrado")
+  Huddle.estado.enlace.listo = false
+  Arnes.avanzar(a, 5000)
+  Huddle.estado.enlace.listo = true
+  recibir(a, MAPA_SI)
+  recibir(a, reglas)
+  Arnes.avanzar(a, 70000)
+  igual(#deTipo(en, "alerta"), 1, "tras el corte")
+  recibir(a, { t = "alertas", v = 4 })
+  recibir(a, reglas)
+  Arnes.avanzar(a, 5000)
+  igual(#deTipo(en, "alerta"), 2, "apagadas y encendidas")
+end)
+
+prueba("FS-29: con 2048 jugadores y 16 zonas la evaluación se reparte y cada vuelta cuesta menos de 1 ms", function()
+  for _, x in ipairs({ { 200, false }, { 2048, false }, { 2048, true } }) do
+    local a = Huddle.alertas.nueva(muchasReglas(x[2]))
+    local tiempos, evaluaciones, maximas = {}, 40, 0
+    for k = 1, evaluaciones do
+      local puntos = multitud(x[1], k)
+      local e, hecho, vueltas = Huddle.alertas.empezar(a, puntos, k * 5000, k * 40), false, 0
+      collectgarbage()
+      while not hecho do
+        local t = os.clock()
+        local _, h = Huddle.alertas.seguir(e, Huddle.alertas.TRABAJO)
+        tiempos[#tiempos + 1] = (os.clock() - t) * 1000
+        hecho, vueltas = h, vueltas + 1
+      end
+      maximas = math.max(maximas, vueltas)
+    end
+    table.sort(tiempos)
+    local total = 0
+    for _, t in ipairs(tiempos) do total = total + t end
+    local p99 = tiempos[math.ceil(#tiempos * 0.99)]
+    io.stdout:write(string.format("      %d jugadores%s: %.3f ms de media por vuelta, %.3f el 99 %%, %.3f la peor; %d vueltas como mucho y %.3f ms por evaluación\n", x[1], x[2] and " todos en las 16 zonas a la vez" or "", total / #tiempos, p99, tiempos[#tiempos], maximas, total / evaluaciones))
+    verdad(p99 < 1, "vuelta demasiado lenta: " .. p99)
+    verdad(maximas <= (x[2] and 130 or 40), "demasiadas vueltas: " .. maximas)
+  end
+end)
+
+prueba("FS-29: mientras se evalúa se cede el paso en cada vuelta y no se pierde ni la lectura ni la alerta", function()
+  local gente = {}
+  for i = 1, 1500 do gente[i] = { x = 5, y = 5 } end
+  local a, en = conMapa(gente, { huddle_mapa_alertas = "1" })
+  recibir(a, MAPA_SI)
+  local m, trozos, seguir = Huddle.mapa.actual, 0, Huddle.alertas.seguir
+  Huddle.alertas.seguir = function(e, trabajo)
+    trozos = trozos + 1
+    igual(trabajo, Huddle.alertas.TRABAJO)
+    return seguir(e, trabajo)
+  end
+  recibir(a, alertasDe({ { z = 1, t = "gente", n = 1000 }, { z = 1, t = "vel", n = 50 }, { z = 1, t = "aire" }, { z = 1, t = "entra" } }))
+  Arnes.avanzar(a, 5000)
+  Huddle.alertas.seguir = seguir
+  verdad(trozos >= 4, "repartida: " .. trozos)
+  igual(m.evaluar, nil)
+  igual(#deTipo(en, "alerta"), 1)
+  igual(deTipo(en, "alerta")[1].n, 1500)
+end)
+
+prueba("aviso de las alertas: al entrar lo dice solo con las dos convars, y a quien ya estaba dentro le sale una vez", function()
+  local a, en = conStaff()
+  a.convars.onesync = "on"
+  a.convars.huddle_mapa_alertas = "1"
+  local d = entrar(a, en, 5, { license = LIC_A })
+  verdad(not Arnes.json.encode(d.tarjetas[1]):find("alerta", 1, true), "sin el mapa no hay alertas")
+  a.convars.huddle_mapa_alertas = "0"
+  a.convars.huddle_mapa = "1"
+  recibir(a, MAPA_SI)
+  Arnes.avanzar(a, 3000)
+  igual(#avisosDe(a, 5), 1, "el del mapa")
+  a.convars.huddle_mapa_alertas = "1"
+  Arnes.avanzar(a, 3000)
+  local v = avisosDe(a, 5)
+  igual(#v, 2, "y el de las alertas")
+  verdad(v[2][3]:find("alerta guarda tu nombre 7 días (8 como mucho)", 1, true), v[2][3])
+  verdad(v[2][3]:find("ve tu posición", 1, true))
+  verdad(#v[2][3] <= 99, "cabe en una línea del juego: " .. #v[2][3])
+  Arnes.avanzar(a, 5000)
+  igual(#avisosDe(a, 5), 2)
+  local d2 = entrar(a, en, 6, { license = LIC_B })
+  verdad(Arnes.json.encode(d2.tarjetas[1]):find("si salta una alerta, guardamos 7 días (8 como mucho) tu nombre y tu número, la zona y el motivo", 1, true), "al entrar")
+  Arnes.avanzar(a, 3000)
+  igual(#avisosDe(a, 6), 0, "ya lo sabe")
+end)
+
+prueba("aviso de las alertas en inglés: cabe en una línea del juego y dice lo mismo", function()
+  Arnes.nuevo({})
+  local T = Huddle.textos("en")
+  verdad(#T("aviso_alertas_dentro") <= 99, #T("aviso_alertas_dentro"))
+  verdad(T("aviso_alertas"):find("for 7 days (8 at most)", 1, true) and T("aviso_alertas_dentro"):find("8 at most", 1, true))
 end)
 
 io.write(string.format("\n%d pruebas, %d fallos\n", total, fallos))
