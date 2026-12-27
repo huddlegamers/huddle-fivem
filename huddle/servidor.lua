@@ -5,7 +5,7 @@ local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
 local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
-local VERSION = "1.11.0"
+local VERSION = "1.12.0"
 local KVP_STAFF = "huddle:staff"
 local KVP_SAL = "huddle:sal"
 local KVP_AVISO = "huddle:av:"
@@ -50,6 +50,11 @@ local MOVIMIENTOS_MAXIMOS = 128
 local LARGO_TEXTO = 300
 local LARGO_NOMBRE = 48
 local PREGUNTAS_SEGUIDAS_MS = 5000
+local SIN_CONTACTO_FALLOS = 3
+local SIN_CONTACTO_CADA_MS = 1800000
+local ENLACE_TARDA_MS = 120000
+local REVISAR_COLAS_MS = 20000
+local OTRAS_COLAS = { "hardcap", "connectqueue" }
 
 local idioma = GetConvar("huddle_idioma", "es") == "en" and "en" or "es"
 local T = Huddle.textos(idioma)
@@ -126,6 +131,7 @@ local estado = {
   poniendo = nil,
   cerrando = nil,
   contacto = false,
+  aviso = { fallos = {}, dichoEn = {}, dicho = {}, sinEscribir = false, verificado = nil, conectado = nil, colas = {} },
   vuelta = nil,
   relevo = nil,
   huellas = {},
@@ -168,7 +174,58 @@ local function guardarLista(l)
   if not Huddle.lista.verificar(servidorId, huellaClave, l) then return end
   estado.lista = l
   estado.indice = Huddle.lista.indice(l)
-  SaveResourceFile(RECURSO, FICHERO_LISTA, json.encode(l), -1)
+  local texto = json.encode(l)
+  if SaveResourceFile(RECURSO, FICHERO_LISTA, texto, -1) and LoadResourceFile(RECURSO, FICHERO_LISTA) == texto then
+    estado.aviso.sinEscribir = false
+    return
+  end
+  if not estado.aviso.sinEscribir then print(T("sin_escribir", { recurso = RECURSO })) end
+  estado.aviso.sinEscribir = true
+end
+
+local function huddleResponde()
+  local v = estado.aviso
+  v.fallos = {}
+  if next(v.dicho) then print(T("vuelve_contacto")) end
+  v.dicho = {}
+end
+
+local function huddleFalla(codigo)
+  local clave = codigo == 0 and "sin_contacto" or codigo >= 500 and "huddle_falla" or "respuesta_ajena"
+  local v = estado.aviso
+  local ahora = GetGameTimer()
+  local antes = v.dichoEn[clave]
+  v.fallos[clave] = (v.fallos[clave] or 0) + 1
+  if v.dicho[clave] or v.fallos[clave] < SIN_CONTACTO_FALLOS or antes and ahora - antes < SIN_CONTACTO_CADA_MS then return end
+  v.dicho[clave] = true
+  v.dichoEn[clave] = ahora
+  print(T(codigo == 0 and "sin_contacto" or codigo >= 500 and "huddle_falla" or "respuesta_ajena", { url = base, n = codigo }))
+end
+
+local function avisarConexion()
+  local v = estado.aviso
+  if not v.verificado or v.conectado == "enlace" then return end
+  if estado.enlace.listo then
+    v.conectado = "enlace"
+    print(T("conectado"))
+  elseif not v.conectado and (not conEnlace or GetGameTimer() - v.verificado >= ENLACE_TARDA_MS) then
+    v.conectado = "https"
+    print(T("conectado_https"))
+  end
+end
+
+local function avisarOtrasColas()
+  local colas = estado.aviso.colas
+  for _, nombre in ipairs(OTRAS_COLAS) do
+    if not colas[nombre] and GetResourceState(nombre) == "started" then
+      colas[nombre] = true
+      print(T("otra_cola", { nombre = nombre }))
+    end
+  end
+  if not colas.qbox and GetResourceState("qbx_core") == "started" and GetConvar("qbx:enableQueue", "true") ~= "false" then
+    colas.qbox = true
+    print(T("otra_cola_qbox"))
+  end
 end
 
 local avisoAce = false
@@ -308,11 +365,14 @@ local function aplicarRespuesta(r, ids)
     if not estado.avisoVerificar then print(T(r.verificacion == "pendiente" and "verificar_pendiente" or "verificar_perdida")) end
     estado.avisoVerificar = true
     estado.sinVerificar = true
+    estado.aviso.verificado = nil
+    estado.aviso.conectado = nil
     fallarPendientes(ids, "sin_verificar")
     return
   elseif r.verificacion == "verificado" then
     estado.sinVerificar = false
     estado.avisoVerificar = false
+    estado.aviso.verificado = estado.aviso.verificado or GetGameTimer()
   end
   if type(r.ajustes) == "table" then
     estado.ajustes = {
@@ -351,8 +411,13 @@ end
 
 local CODIGOS_CONTACTO = { [200] = true, [401] = true, [409] = true, [410] = true, [429] = true }
 
-local function tratarRespuesta(codigo, r, cabeceras, ids)
-  if CODIGOS_CONTACTO[codigo] then estado.contacto = true end
+local function tratarRespuesta(codigo, r, cabeceras, ids, ilegible)
+  if CODIGOS_CONTACTO[codigo] then
+    estado.contacto = true
+    huddleResponde()
+  else
+    huddleFalla(ilegible and 500 or math.tointeger(tonumber(codigo)) or 0)
+  end
   if codigo == 200 and type(r) == "table" then
     estado.claveRechazada = false
     aplicarRespuesta(r, ids)
@@ -385,17 +450,18 @@ local function enviarHttps(cuerpo, ids)
   PerformHttpRequest(base .. RUTA_LOTE, function(codigo, texto, cabeceras)
     if estado.enEnvio ~= marca then return end
     estado.enEnvio = nil
-    local r = nil
+    local r, ilegible = nil, false
     if codigo == 200 then
       local ok, d = pcall(json.decode, texto or "")
-      if ok then r = d else codigo = 0 end
+      if ok and type(d) == "table" then r = d else codigo, ilegible = 0, true end
     end
-    tratarRespuesta(codigo, r, cabeceras, ids)
+    tratarRespuesta(codigo, r, cabeceras, ids, ilegible)
   end, "POST", json.encode(cuerpo), { ["Content-Type"] = "application/json", ["Authorization"] = "Bearer " .. clave })
   CreateThread(function()
     Wait(ESPERA_RESPUESTA_MS)
     if estado.enEnvio == marca and GetGameTimer() - enviado >= ESPERA_RESPUESTA_MS then
       estado.enEnvio = nil
+      huddleFalla(0)
       fallarPendientes(ids, "sin_huddle")
     end
   end)
@@ -431,7 +497,7 @@ local function enviar(cuerpo, ids)
   if estado.enlace.listo then enviarEnlace(cuerpo, ids) else enviarHttps(cuerpo, ids) end
 end
 
-local CODIGOS_ENLACE = { quitado = 410, credencial = 401, espera = 429 }
+local CODIGOS_ENLACE = { quitado = 410, credencial = 401, espera = 429, datos_invalidos = 500, fallo = 500 }
 
 local function cargarStaff()
   local texto = GetResourceKvpString(KVP_STAFF)
@@ -2103,10 +2169,22 @@ cargarStaff()
 cargarCola()
 purgarAvisos()
 CreateThread(cargarSanciones)
+CreateThread(function()
+  Wait(REVISAR_COLAS_MS)
+  avisarOtrasColas()
+end)
+AddEventHandler("onResourceStart", function(nombre)
+  if GetGameTimer() < REVISAR_COLAS_MS or nombre == RECURSO then return end
+  CreateThread(function()
+    Wait(1000)
+    avisarOtrasColas()
+  end)
+end)
 
 CreateThread(function()
   while true do
     ronda()
+    avisarConexion()
     rondaStaff()
     avisarMapaDentro()
     revisarConectados()

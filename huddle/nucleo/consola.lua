@@ -36,14 +36,14 @@ function Huddle.consola.protegidos(texto)
 end
 
 function Huddle.consola.juntar(nombres, largo)
-  local r = ""
+  local r, puestos = "", 0
   for _, n in ipairs(nombres) do
     local limpio = n:gsub("[^%w_%.%-]", "_")
     local otro = r == "" and limpio or r .. "," .. limpio
     if #otro > (largo or LARGO_DEPENDIENTES) then break end
-    r = otro
+    r, puestos = otro, puestos + 1
   end
-  return r
+  return r, #nombres - puestos
 end
 
 local function reparto()
@@ -215,7 +215,7 @@ function Huddle.consola.nueva(e)
     return function(n)
       local caen = andando[n] and Huddle.consola.dependientes(grafo, n, andando, vistos, ceder) or {}
       local p, quien = Huddle.consola.motivo(n, caen, fijos)
-      return { n, ESTADOS[foto[n]] or 4, p, quien, Huddle.consola.juntar(caen), #caen }
+      return { n, ESTADOS[foto[n]] or 4, p, quien, (Huddle.consola.juntar(caen)), #caen }
     end
   end
 
@@ -320,8 +320,14 @@ function Huddle.consola.nueva(e)
   end
 
   local function conLista(codigo, avisados, otros)
-    if #(otros or {}) > 0 then return codigo .. ":" .. Huddle.consola.juntar(avisados, LARGO_MEDIA_LISTA) .. ";" .. Huddle.consola.juntar(otros, LARGO_MEDIA_LISTA) end
-    return #avisados > 0 and codigo .. ":" .. Huddle.consola.juntar(avisados) or codigo
+    local conOtros = #(otros or {}) > 0
+    if not conOtros and #avisados == 0 then return codigo end
+    local largo = conOtros and LARGO_MEDIA_LISTA or nil
+    local a, faltanA = Huddle.consola.juntar(avisados, largo)
+    local o, faltanO = Huddle.consola.juntar(otros or {}, largo)
+    local r = codigo .. ":" .. a .. (conOtros and ";" .. o or "")
+    if faltanA + faltanO == 0 then return r end
+    return r .. (conOtros and "" or ";") .. ";" .. faltanA .. ";" .. faltanO
   end
 
   local function enPie(menos)

@@ -46,13 +46,13 @@ sets huddle_verificacion "hgv-…"
 exec @huddle_actualizador/huddle.cfg
 ```
 
-If your server already works, remove your framework's queue: on QBCore, move the `resources/[standalone]/connectqueue` folder out of `resources` and put `#` in front of `ensure hardcap`, and on Qbox, find `set qbx:enableQueue "true"` and change `true` to `false` right there. Otherwise they clash with the Huddle queue. The block for each framework and its whole `server.cfg` are in the [guide](https://huddlegamers.com/en/help/fivem/server-cfg).
+If your server already works, remove your framework's queue: on QBCore, move the `resources/[standalone]/connectqueue` folder out of `resources` and put `#` in front of `ensure hardcap`, and on Qbox, find `set qbx:enableQueue "true"` and change `true` to `false` right there. Otherwise they clash with the Huddle queue: from 1.12.0, the resource says so in the console. The block for each framework and its whole `server.cfg` are in the [guide](https://huddlegamers.com/en/help/fivem/server-cfg).
 
 The `exec` line starts both resources and gives them only the permissions they need: `huddle` can add and remove ACE groups; `huddle_actualizador` can refresh the resource list and write to the `huddle` folder, and nowhere else. It goes after your framework (ESX, QBCore or Qbox) and after every `set huddle_…` setting. Don't add `ensure huddle` or `ensure [huddle]` as well: `huddle` would start before it has its permissions.
 
 Use `set`, never `setr` or `sets`, for the key, so it isn't sent to players or shown in the server list. The verification line, on the other hand, goes with `sets`, because it has to show in the server's public data; it isn't secret and can stay visible.
 
-4. Restart the whole server. On Huddle, “Status and first-time setup” switches to “Connected” within a few seconds. Press **Check** in “Ownership and verification”.
+4. Restart the whole server. On Huddle, “Status and first-time setup” switches to “Connected” within a few seconds. Press **Check** in “Ownership and verification”: the console will say “Server verified and link with Huddle Gamers open”.
 
 ## Automatic updates (from 1.9.0)
 
@@ -272,6 +272,10 @@ From 1.9.0, `huddle` tells Huddle whether `huddle_actualizador` is running, and 
 ## Troubleshooting
 
 - **“The key isn't valid”**: the key was changed or the resource was disconnected on Huddle. Create a new one and update `server.cfg`.
+- **“The server can't reach Huddle Gamers”**: no answer in three attempts in a row. Check your firewall lets it reach `huddlegamers.com`. It shows once and it keeps trying by itself.
+- **“Huddle Gamers is answering, but with an error of its own”**: the fault is on Huddle's side, not your server's or your firewall's. It shows once and retries by itself.
+- **“Something answered with code 403”** (or 404, 407…): `huddle_url` may be wrong, or there may be a firewall or a proxy in between. Remove `huddle_url` from `server.cfg` if you've set it; if not, ask your host what filters traffic to `huddlegamers.com` on port 443. It shows once and it keeps trying by itself.
+- **“cache-lista.json can't be written”**: give write permission on the `huddle` folder.
 - **“This server isn't verified yet”**: `sets huddle_verificacion "hgv-…"` is missing from `server.cfg`, or you haven't pressed **Check** on Huddle. Use `sets` (not `set`) and restart.
 - **“This server is no longer in any Huddle community”**: it was removed from the community, for example when ownership checks arrived. The owner has to add it again and verify it; the old key no longer works.
 - **“The resource can't change ACE groups”**: the `exec @huddle_actualizador/huddle.cfg` line from the installation is missing. Put it at the end of `server.cfg` and restart the server.

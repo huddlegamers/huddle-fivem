@@ -942,6 +942,158 @@ prueba("sin verificar, el recurso avisa una vez en la consola y deja entrar a to
   igual(impresosCon(a, "aún no está verificado"), 1, "no repite el aviso")
 end)
 
+prueba("T-247: dice en una línea que está verificado y con el enlace abierto, una sola vez", function()
+  local a = montar(responder(function() return { v = 1, verificacion = "verificado", ajustes = {}, entradas = {} } end))
+  Arnes.avanzar(a, 5000)
+  igual(impresosCon(a, "Servidor verificado"), 0, "todavía no se ha abierto el enlace")
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "abierto")
+  Arnes.avanzar(a, 3000)
+  igual(impresosCon(a, "Servidor verificado y enlace con Huddle Gamers abierto"), 1, table.concat(a.impresos, "|"))
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "cerrado")
+  Arnes.avanzar(a, 200000)
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "abierto")
+  Arnes.avanzar(a, 3000)
+  igual(impresosCon(a, "Servidor verificado"), 1, "un corte no lo repite")
+end)
+
+prueba("T-247: si el enlace no se abre o está apagado, dice que va por HTTPS; si luego se abre, lo dice", function()
+  local bien = responder(function() return { v = 1, verificacion = "verificado", ajustes = {}, entradas = {} } end)
+  local a = montar(bien)
+  Arnes.avanzar(a, 100000)
+  igual(impresosCon(a, "por HTTPS, sin el enlace"), 0, "se da tiempo")
+  Arnes.avanzar(a, 40000)
+  igual(impresosCon(a, "por HTTPS, sin el enlace"), 1)
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "abierto")
+  Arnes.avanzar(a, 3000)
+  igual(impresosCon(a, "enlace con Huddle Gamers abierto"), 1)
+  a = montar(bien, { huddle_clave = CLAVE, huddle_enlace = "http" })
+  Arnes.avanzar(a, 5000)
+  igual(impresosCon(a, "por HTTPS, sin el enlace"), 1, "con huddle_enlace en http lo dice ya")
+end)
+
+prueba("T-247: avisa una vez si no llega a Huddle y una cuando vuelve, y no repite con cortes seguidos", function()
+  local codigo = 0
+  local a = montar(function()
+    if codigo ~= 200 then return codigo, "" end
+    return 200, Arnes.json.encode({ v = 1, verificacion = "verificado", ajustes = {}, entradas = {} })
+  end)
+  Arnes.avanzar(a, 15000)
+  igual(impresosCon(a, "no llega a Huddle"), 0, "un fallo suelto no se cuenta")
+  Arnes.avanzar(a, 300000)
+  igual(impresosCon(a, "no llega a Huddle Gamers (https://huddlegamers.com)"), 1, table.concat(a.impresos, "|"))
+  codigo = 200
+  Arnes.avanzar(a, 20000)
+  igual(impresosCon(a, "vuelve a responder"), 1)
+  codigo = 0
+  Arnes.avanzar(a, 300000)
+  codigo = 200
+  Arnes.avanzar(a, 20000)
+  igual(impresosCon(a, "no llega a Huddle"), 1, "otro corte a los pocos minutos no lo repite")
+  igual(impresosCon(a, "vuelve a responder"), 1)
+  codigo = 0
+  Arnes.avanzar(a, 1900000)
+  igual(impresosCon(a, "no llega a Huddle"), 2, "media hora después sí")
+  Arnes.avanzar(a, 4000000)
+  igual(impresosCon(a, "no llega a Huddle"), 2, "un corte de una hora no lo repite")
+end)
+
+prueba("T-247: si Huddle contesta con un error suyo dice que el fallo es de Huddle, una vez, y no que el servidor no llega", function()
+  local codigo, texto = 503, nil
+  local bueno = Arnes.json.encode({ v = 1, verificacion = "verificado", ajustes = {}, entradas = {} })
+  local a = montar(function() return codigo, codigo == 200 and (texto or bueno) or "" end)
+  Arnes.avanzar(a, 15000)
+  igual(impresosCon(a, "error suyo"), 0, "un fallo suelto no se cuenta")
+  Arnes.avanzar(a, 1500000)
+  igual(impresosCon(a, "Huddle Gamers (https://huddlegamers.com) contesta, pero con un error suyo. El fallo es de Huddle"), 1, table.concat(a.impresos, "|"))
+  igual(impresosCon(a, "no llega a Huddle"), 0)
+  codigo = 0
+  Arnes.avanzar(a, 300000)
+  igual(impresosCon(a, "no llega a Huddle"), 1, "si además deja de contestar, eso es otra cosa")
+  codigo = 502
+  Arnes.avanzar(a, 1900000)
+  igual(impresosCon(a, "error suyo"), 1, "en el mismo corte no se repite ninguno")
+  igual(impresosCon(a, "no llega a Huddle"), 1)
+  codigo = 200
+  Arnes.avanzar(a, 20000)
+  igual(impresosCon(a, "vuelve a responder"), 1)
+  texto = "<html>"
+  Arnes.avanzar(a, 300000)
+  igual(impresosCon(a, "error suyo"), 2, "una respuesta que no se entiende también es de Huddle")
+  igual(impresosCon(a, "no llega a Huddle"), 1)
+end)
+
+prueba("T-257: con 403, 404 o 407 no culpa a Huddle: dice el código y qué mirar, una vez", function()
+  local bueno = Arnes.json.encode({ v = 1, verificacion = "verificado", ajustes = {}, entradas = {} })
+  for _, c in ipairs({ 400, 403, 404, 407, 499 }) do
+    local codigo = c
+    local a = montar(function() return codigo, codigo == 200 and bueno or "" end)
+    Arnes.avanzar(a, 15000)
+    igual(impresosCon(a, "contestado con el código"), 0, "un fallo suelto no se cuenta")
+    Arnes.avanzar(a, 1500000)
+    igual(impresosCon(a, "(https://huddlegamers.com), alguien ha contestado con el código " .. c .. ". Puede que huddle_url esté mal puesta o que haya un cortafuegos o un proxy en medio."), 1, table.concat(a.impresos, "|"))
+    igual(impresosCon(a, "error suyo"), 0, "no es de Huddle")
+    igual(impresosCon(a, "no llega a Huddle"), 0)
+    codigo = 200
+    Arnes.avanzar(a, 20000)
+    igual(impresosCon(a, "vuelve a responder"), 1)
+    codigo = c
+    Arnes.avanzar(a, 100000)
+    igual(impresosCon(a, "contestado con el código"), 1, "otro corte a los pocos minutos no lo repite")
+    Arnes.avanzar(a, 1900000)
+    igual(impresosCon(a, "contestado con el código"), 2, "media hora después sí")
+  end
+  for _, c in ipairs({ 500, 502, 599 }) do
+    local a = montar(function() return c, "" end)
+    Arnes.avanzar(a, 300000)
+    igual(impresosCon(a, "error suyo"), 1, "del 500 en adelante sí es de Huddle")
+    igual(impresosCon(a, "contestado con el código"), 0)
+  end
+end)
+
+prueba("T-257: un 200 que es JSON pero no una respuesta también es ilegible", function()
+  for _, texto in ipairs({ "123", '"hola"', "true" }) do
+    local a = montar(function() return 200, texto end)
+    Arnes.avanzar(a, 300000)
+    igual(impresosCon(a, "error suyo"), 1, texto)
+    igual(impresosCon(a, "contestado con el código"), 0)
+  end
+end)
+
+prueba("T-247: si no puede escribir cache-lista.json lo dice una vez y usa la lista igual", function()
+  local a = montar(responder(function(c) return { v = 1, verificacion = "verificado", ajustes = {}, entradas = {}, lista = c.lista and listaVector() or nil } end))
+  _G.SaveResourceFile = function() return false end
+  Arnes.avanzar(a, 1300000)
+  igual(impresosCon(a, "No se puede escribir cache-lista.json"), 1, table.concat(a.impresos, "|"))
+  verdad(Huddle.estado.lista ~= nil, "la lista vale en memoria")
+  _G.SaveResourceFile = function(_, nombre, datos) a.ficheros[nombre] = datos return true end
+  Arnes.avanzar(a, 700000)
+  igual(impresosCon(a, "No se puede escribir"), 1)
+  verdad(a.ficheros["cache-lista.json"])
+  a.ficheros["cache-lista.json"] = nil
+  _G.SaveResourceFile = function() return true end
+  Arnes.avanzar(a, 700000)
+  igual(impresosCon(a, "No se puede escribir"), 2, "si dice que sí pero no está escrito, también avisa")
+end)
+
+prueba("T-247: avisa una vez de cada cola que choca, también si arranca después, y calla si no hay ninguna", function()
+  local bien = responder(function() return { v = 1, verificacion = "verificado", ajustes = {}, entradas = {} } end)
+  local a = montar(bien, { huddle_clave = CLAVE }, { estados = { hardcap = "started", connectqueue = "stopped", qbx_core = "started" } })
+  Arnes.avanzar(a, 60000)
+  igual(impresosCon(a, "El recurso hardcap está en marcha"), 1, table.concat(a.impresos, "|"))
+  igual(impresosCon(a, "El recurso connectqueue"), 0)
+  igual(impresosCon(a, 'Pon set qbx:enableQueue "false" en server.cfg antes de ensure qbx_core (si la línea ya está, cambia true por false) y reinicia el servidor.'), 1)
+  a.estados.connectqueue = "started"
+  Arnes.disparar(a, "onResourceStart", nil, "connectqueue")
+  Arnes.avanzar(a, 5000)
+  Arnes.disparar(a, "onResourceStart", nil, "hardcap")
+  Arnes.avanzar(a, 5000)
+  igual(impresosCon(a, "El recurso connectqueue está en marcha"), 1)
+  igual(impresosCon(a, "El recurso hardcap"), 1, "sin repetir")
+  a = montar(bien, { huddle_clave = CLAVE, ["qbx:enableQueue"] = "false" }, { estados = { hardcap = "stopped", qbx_core = "started" } })
+  Arnes.avanzar(a, 60000)
+  igual(impresosCon(a, "choca con la cola"), 0, table.concat(a.impresos, "|"))
+end)
+
 prueba("con la clave quitada (410) escribe el aviso, deja de mandar y deja entrar", function()
   local veces = 0
   local a = montar(function()
@@ -1074,6 +1226,22 @@ local function peticionesA(a, trozo)
   end
   return n
 end
+
+prueba("T-257: un error que llega por el enlace no dice que el servidor no llega a Huddle", function()
+  for motivo, aviso in pairs({ fallo = "error suyo", datos_invalidos = "error suyo" }) do
+    local a, en = montarEnlace()
+    abrirEnlace(a, en)
+    local vistos = #lotes(en)
+    for _ = 1, 600 do
+      Arnes.avanzar(a, 500)
+      local l = lotes(en)
+      for i = vistos + 1, #l do Arnes.disparar(a, "huddle:enlace:recibido", nil, Arnes.json.encode({ t = "r", n = l[i].n, e = motivo })) end
+      vistos = #l
+    end
+    igual(impresosCon(a, aviso), 1, motivo .. " con " .. vistos .. " lotes: " .. table.concat(a.impresos, "|"))
+    igual(impresosCon(a, "no llega a Huddle"), 0, motivo)
+  end
+end)
 
 prueba("enlace: pide el billete con la clave y abre el WebSocket con el billete, nunca con la clave", function()
   local a, en = montarEnlace()
@@ -2036,7 +2204,7 @@ prueba("sanciones: por HTTPS la lista llega con la clave y la sal, y solo se pid
   Huddle.estado.staff.sanciones = true
   Arnes.avanzar(a, 602000)
   igual(#pedidas, 1)
-  igual(pedidas[1].version, "1.11.0")
+  igual(pedidas[1].version, "1.12.0")
   igual(pedidas[1].sanciones.z, "Europe/Madrid")
   igual(Huddle.estado.san.v, 4)
   verdad(Huddle.estado.san.ix.porId["S-AAAAAA"])
@@ -3641,7 +3809,7 @@ prueba("FX10: si se vuelve a poner en marcha enseguida, no dice que se ha parado
   end
   e, d = mandar(a, en, "parar", { r = "ox_lib" })
   igual(e, "hecho")
-  igual(d, "parado:" .. largos[1] .. ";" .. largos[4])
+  igual(d, "parado:" .. largos[1] .. ";" .. largos[4] .. ";2;2", "y dice cuántos no caben")
   verdad(#d <= 200, #d)
 end)
 

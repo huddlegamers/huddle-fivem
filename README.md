@@ -46,13 +46,13 @@ sets huddle_verificacion "hgv-…"
 exec @huddle_actualizador/huddle.cfg
 ```
 
-Si tu servidor ya funciona, quita la cola de tu marco: con QBCore, saca la carpeta `resources/[standalone]/connectqueue` fuera de `resources` y pon `#` delante de `ensure hardcap`, y con Qbox, busca `set qbx:enableQueue "true"` y cambia `true` por `false` ahí mismo. Si no, chocan con la cola de Huddle. El bloque de cada marco y su `server.cfg` entero están en la [guía](https://huddlegamers.com/ayuda/fivem/server-cfg).
+Si tu servidor ya funciona, quita la cola de tu marco: con QBCore, saca la carpeta `resources/[standalone]/connectqueue` fuera de `resources` y pon `#` delante de `ensure hardcap`, y con Qbox, busca `set qbx:enableQueue "true"` y cambia `true` por `false` ahí mismo. Si no, chocan con la cola de Huddle: desde la 1.12.0, el recurso lo dice en la consola. El bloque de cada marco y su `server.cfg` entero están en la [guía](https://huddlegamers.com/ayuda/fivem/server-cfg).
 
 La línea `exec` arranca los dos recursos y les da los permisos justos: a `huddle`, poner y quitar grupos ACE; a `huddle_actualizador`, refrescar la lista de recursos y escribir en la carpeta `huddle`, en ninguna otra. Va después de tu marco (ESX, QBCore o Qbox) y de todos los ajustes `set huddle_…`. No pongas además `ensure huddle` ni `ensure [huddle]`: `huddle` arrancaría antes de tener sus permisos.
 
 Usa `set`, nunca `setr` ni `sets`, para la clave: así no se envía a los jugadores ni sale en la lista de servidores. La línea de verificación, en cambio, va con `sets`, porque tiene que salir en los datos públicos del servidor; no es secreta y la puedes dejar a la vista.
 
-4. Reinicia el servidor entero. En Huddle, «Estado y primera configuración» pasará a «Conectado» en unos segundos. Pulsa **Comprobar** en «Propiedad y verificación».
+4. Reinicia el servidor entero. En Huddle, «Estado y primera configuración» pasará a «Conectado» en unos segundos. Pulsa **Comprobar** en «Propiedad y verificación»: la consola dirá «Servidor verificado y enlace con Huddle Gamers abierto».
 
 ## Actualización automática (desde la 1.9.0)
 
@@ -272,6 +272,10 @@ Desde la 1.9.0, `huddle` dice a Huddle si `huddle_actualizador` está en marcha,
 ## Problemas frecuentes
 
 - **«La clave no es válida»**: la clave se cambió o se desconectó el recurso en Huddle. Crea otra y cámbiala en `server.cfg`.
+- **«El servidor no llega a Huddle Gamers»**: no contesta en tres intentos seguidos. Comprueba que el cortafuegos deja salir a `huddlegamers.com`. Sale una vez y sigue probando solo.
+- **«Huddle Gamers contesta, pero con un error suyo»**: el fallo es de Huddle, no de tu servidor ni de tu cortafuegos. Sale una vez y se reintenta solo.
+- **«Alguien ha contestado con el código 403»** (o 404, 407…): puede que `huddle_url` esté mal puesta o que haya un cortafuegos o un proxy en medio. Quita `huddle_url` de `server.cfg` si la has puesto; si no, pregunta en tu alojamiento qué filtra la salida a `huddlegamers.com` por el puerto 443. Sale una vez y sigue probando solo.
+- **«No se puede escribir cache-lista.json»**: da permiso de escritura a la carpeta `huddle`.
 - **«Este servidor aún no está verificado»**: falta `sets huddle_verificacion "hgv-…"` en `server.cfg`, o no has pulsado **Comprobar** en Huddle. Usa `sets` (no `set`) y reinicia.
 - **«Este servidor ya no está en ninguna comunidad de Huddle»**: se quitó de la comunidad, por ejemplo al llegar la verificación de propiedad. El dueño tiene que añadirlo otra vez y verificarlo; la clave vieja ya no vale.
 - **«El recurso no puede cambiar grupos ACE»**: falta la línea `exec @huddle_actualizador/huddle.cfg` de la instalación. Ponla al final de `server.cfg` y reinicia el servidor.
