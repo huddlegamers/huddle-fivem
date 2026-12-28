@@ -8,6 +8,8 @@
 - [Every setting (convars)](https://huddlegamers.com/en/help/fivem/convars)
 - [Final check and console messages](https://huddlegamers.com/en/help/fivem/check-and-console)
 - [Server resources: turning them on, protected ones and results](https://huddlegamers.com/en/help/fivem/server-resources)
+- [Reports from the game](https://huddlegamers.com/en/help/fivem/reports)
+- [Appeals](https://huddlegamers.com/en/help/fivem/appeals)
 - [Automatic updates](https://huddlegamers.com/en/help/fivem/automatic-updates)
 
 Open-source Lua server resource that connects your FiveM server to your Huddle Gamers community. With it:
@@ -20,6 +22,8 @@ Open-source Lua server resource that connects your FiveM server to your Huddle G
 - **txAdmin restart countdown** in the community sidebar on Huddle.
 - **Staff desk (from 1.4.0).** If the community owner turns it on in Huddle, staff see live who's playing (name, number, ping, time on this session and whether they've linked their account), open each player's record and can message, warn, remove, revive or freeze them from Huddle.
 - **Sanctions (from 1.5.0).** Staff suspend from Huddle, with a reason, a duration and evidence. The resource stores the signed list and applies it on connect, even if Huddle doesn't respond.
+- **Reports from the game (from 1.14.0).** Players type `/report` and what happened, and it reaches staff in Huddle, with where they were and who was nearby. The staff reply shows in the game.
+- **Appeals (from 1.14.0).** Someone who's suspended sees a one-time code on the connection screen to appeal at huddlegamers.com/en/appeal. Another staff member resolves it and the result reaches the game right away.
 - **Live map (from 1.6.0).** If you turn it on, staff with permission see in Huddle where each player is while they're looking. Off by default. No position is stored. From 1.7.0, roads are drawn from the game's own traffic. From 1.10.0, the server can let you know what happens in the zones you choose.
 - **Server resources (from 1.11.0).** The community owner sees the server's resources in Huddle and can start, stop and restart them. Off by default.
 - **Automatic updates (from 1.9.0).** New versions of the resource install themselves, with two signatures your server checks. It's on by default and you can turn it off.
@@ -116,6 +120,44 @@ They come with the staff desk: you don't need to touch `server.cfg`. They're iss
 - If you turn off **Sanctions** or the staff desk, or remove the server, the resource deletes the list: suspended people can join again. Turning off only **Connected players and profile** doesn't affect sanctions.
 
 **To update from 1.4.0**, follow the installation steps and restart the server. With 1.4.0, Huddle doesn't let you sanction; everything else stays the same.
+
+## Appeals (from 1.14.0)
+
+They come with sanctions: there's nothing to turn on and no new lines in `server.cfg`.
+
+- **The code.** When it turns away someone who's suspended, the resource asks Huddle for an 8-character code and shows it on a card. It works for 30 minutes and only once, and the card warns not to show it. It only gives access to that sanction. A new code cancels the previous one; when it's used from a different Huddle account, the one that got in earlier with a code stops seeing the sanction and can't appeal. Only fingerprints travel to Huddle, and Huddle stores the code as a fingerprint.
+- **Who gets one.** Anyone who matches by an identifier or by their Huddle account. If they only match by device, they don't: the sanction may be someone else's.
+- **If there's already an appeal.** If it was sent from a Huddle account that isn't linked to the game, the card keeps giving a code until it's reviewed: whoever sent it uses the code from the same account and loses nothing; anyone else replaces it with their own, once. If it's already been replaced, the card says so and asks them to give the staff the reference. Once it's reviewed, unused codes stop working. If the linked account sent it, the card says it's pending.
+- **Limits.** 6 codes per sanction and 120 per server every hour. Reconnecting shows the same one while it has more than 5 minutes left.
+- **Without the live link** (with `huddle_enlace http`, or if Huddle doesn't answer within 4 seconds), the reason shows without a code and they're told to reconnect later. With a linked account they can appeal from Huddle.
+- **The result.** If it's lifted, they can join when they reconnect; if it's shortened, they see the new date; if it stays, the card says so, even with Huddle down.
+
+**To update from 1.12.0** you don't need to change anything. Earlier versions keep applying sanctions, but don't show the code.
+
+## Reports from the game (from 1.14.0)
+
+They come with the staff desk: they turn on with it and you turn them off in **Allowlist and roles**, under **/report from the game**.
+
+- **Sending one.** `/report` or `/reporte` and what happened. If it's about someone, their number with `#`: `/report #12 is ramming cars`. One every 2 minutes, 3 open per person and 200 per server.
+- **What it carries.** Who sends it, the text, the time, where they were and who was within 30 meters in the same instance. The position needs OneSync. No screenshot.
+- **If it doesn't arrive,** the player knows: with no connection to Huddle, the game says it wasn't sent and doesn't use up their turn.
+- **Anyone who has just left** is remembered for 24 hours (1,000 people at most) by their number, also after a `restart` of the resource. When the server restarts, numbers start over: as soon as someone gets a number, whoever had it before is forgotten. To tell them apart, the resource sets the `huddle_arranque` convar when it starts; don't write it yourself.
+- **The staff reply** shows on screen and in the chat. If they've left, when they come back within the next 24 hours.
+- **Another resource with the same command.** Huddle doesn't take it over: it uses whichever is free and says so in the console. To choose another name:
+
+```cfg
+set huddle_reporte "helpme"
+```
+
+- **Movement snapshot.** Off by default. Each report keeps 2 minutes of movement of whoever reports and of anyone who came within 100 meters. It needs the map, the owner turning it on in **Reports** and this line:
+
+```cfg
+set huddle_mapa_instantanea 1
+```
+
+While it's on, the server keeps the positions of the last 2 minutes in its memory. They don't leave it if nobody reports. The notice on joining tells players about it.
+
+- **If someone on your staff appears in a report,** Huddle hides who sent it from them, under [the conditions in the guide](https://huddlegamers.com/en/help/fivem/reports#quien).
 
 ## Live map (from 1.6.0)
 
@@ -220,6 +262,8 @@ If any of them is missing, Huddle says which one and sends no action. That way, 
 | `huddle_zona` | Time zone used to show when a suspension ends in the game. | The name of yours: `America/New_York` is just an example. If it doesn't exist, the default is used | `Europe/Madrid` | Yes |
 | `huddle_mapa` | Allows the live map. You also have to turn it on in Huddle. | `1` allows it; `0` doesn't | `0` | No, if you also type it in the console |
 | `huddle_mapa_alertas` | Allows zone alerts. Needs `huddle_mapa` set to `1` and turning them on in Huddle. | `1` allows them; `0` doesn't | `0` | No, if you also type it in the console |
+| `huddle_mapa_instantanea` | Allows keeping 2 minutes of movement of whoever was nearby in each report. Needs `huddle_mapa` set to `1` and turning it on in Huddle. | `1` allows it; `0` doesn't | `0` | No, if you also type it in the console |
+| `huddle_reporte` | The command for reporting, if you don't want `/report` and `/reporte` or another resource uses them. | Up to 3 names separated by commas, without the slash: `helpme,support` | (empty) | Yes |
 | `huddle_consola` | Allows managing the server's resources from Huddle. You also have to turn it on in Huddle and give the permissions. | `1` allows it; `0` doesn't | `0` | No, if you also type it in the console |
 | `huddle_consola_protegidos` | The resources that can't be started, stopped or restarted from Huddle. | Names separated by commas: `oxmysql,es_extended` | (empty) | No, if you also type it in the console |
 | `huddle_actualizar` | The resource's automatic updates. This line wins over what Huddle says. | `1` (leave it like this) or `0`, which turns it off | `1` | No, if you also type it in the console |
@@ -263,7 +307,7 @@ A server's notices only go to its own community. If you remove Huddle RP in Sett
 
 ## Data
 
-The resource sends Huddle the Rockstar license (`license:`) and, if present, the Cfx.re identifier (`fivem:`) of whoever connects, plus the list of linked players currently in (their player number and Huddle identifier). With chat notices on, it also sends txAdmin notices as txAdmin gives them (who issued them, the reason and the in-game name of the person affected) and who joins and leaves (only their Huddle identifier, if they have one). Nothing else: no IPs and no in-game chat. Huddle only uses that player list and those joins and leaves for people with a linked account in your community who have already joined that server; for anyone else it returns no name and no roles. To remove groups after a restart, the resource stores on your server (in its `KVP` store) the player number, license, Huddle identifier and groups of whoever is in, and deletes it when nobody is left. The list saved in `cache-lista.json` only holds SHA-256 hashes of licenses, signed by Huddle with a key derived from yours: if anyone edits it, the resource discards it. With the staff desk on, it also sends, for each player who joins, their in-game name and **fingerprints** of their identifiers (license, license 2, Discord, Cfx.re and Steam) and of up to 6 device tokens: the resource computes on your server a SHA-256 of each one mixed with a salt specific to your server that Huddle gives it, and only sends 16 bytes; never the IP or identifiers in clear. With that Huddle keeps a minimum record that's deleted one year after the last visit. While a staff member is looking, it sends the player list (number, name, ping, seconds on this session, the first 8 characters of the license fingerprint and whether they've linked their account), which Huddle doesn't store. With the map on it also sends, while a staff member is looking at it, each player's position, heading, speed, vehicle type and instance, which Huddle doesn't store either, and once an hour the 10-metre cells the game's own traffic went through, which isn't people (see “Traced plan”). With zone alerts on it also sends, only when one goes off, the rule, how many people meet it and the in-game name and number of up to 10, which Huddle keeps for 7 days (8 at most). More in the Huddle Gamers privacy policy, sections 2.18 and 2.19.
+The resource sends Huddle the Rockstar license (`license:`) and, if present, the Cfx.re identifier (`fivem:`) of whoever connects, plus the list of linked players currently in (their player number and Huddle identifier). With chat notices on, it also sends txAdmin notices as txAdmin gives them (who issued them, the reason and the in-game name of the person affected) and who joins and leaves (only their Huddle identifier, if they have one). Nothing else: no IPs and no in-game chat. Huddle only uses that player list and those joins and leaves for people with a linked account in your community who have already joined that server; for anyone else it returns no name and no roles. To remove groups after a restart, the resource stores on your server (in its `KVP` store) the player number, license, Huddle identifier and groups of whoever is in, and deletes it when nobody is left. The list saved in `cache-lista.json` only holds SHA-256 hashes of licenses, signed by Huddle with a key derived from yours: if anyone edits it, the resource discards it. With the staff desk on, it also sends, for each player who joins, their in-game name and **fingerprints** of their identifiers (license, license 2, Discord, Cfx.re and Steam) and of up to 6 device tokens: the resource computes on your server a SHA-256 of each one mixed with a salt specific to your server that Huddle gives it, and only sends 16 bytes; never the IP or identifiers in clear. With that Huddle keeps a minimum record that's deleted one year after the last visit. While a staff member is looking, it sends the player list (number, name, ping, seconds on this session, the first 8 characters of the license fingerprint and whether they've linked their account), which Huddle doesn't store. With the map on it also sends, while a staff member is looking at it, each player's position, heading, speed, vehicle type and instance, which Huddle doesn't store either, and once an hour the 10-metre cells the game's own traffic went through, which isn't people (see “Traced plan”). With zone alerts on it also sends, only when one goes off, the rule, how many people meet it and the in-game name and number of up to 10, which Huddle keeps for 7 days (8 at most). With each report it sends the text, where its sender was and the name and number of anyone within 30 metres and, with the snapshot on, 2 minutes of movement of anyone who came within 100; Huddle keeps it for 90 days from when it's closed. More in the Huddle Gamers privacy policy, sections 2.18 and 2.19.
 
 With server resources on, and only while the owner is looking, it sends the list of resources (name, status, version, author and description). It has nothing about players and Huddle doesn't store it; the Log only keeps each action.
 

@@ -11,7 +11,7 @@ local ENTIDADES_TICK = 500
 local ENTIDADES_MUESTRA = 4000
 local PREVIA_MS = 600000
 
-local m = { permiso = false, n = 0, cada = 0, una = false, sc = 0, sigue = {}, ultimo = -60000, ultimoSeguido = -60000, muestra = -MUESTRA_MS, lectura = nil, tick = nil, lentos = {}, frenoHasta = 0, dicho = nil, horas = 0, trafico = Huddle.mapa.traficoNuevo(), desde = nil, recorrido = nil, turno = 0, envio = nil, plano = 0, alertas = nil, previa = nil, previaHasta = 0, vigilado = -Huddle.alertas.CADA_MS, evaluar = nil }
+local m = { permiso = false, n = 0, cada = 0, una = false, sc = 0, sigue = {}, ultimo = -60000, ultimoSeguido = -60000, muestra = -MUESTRA_MS, lectura = nil, tick = nil, lentos = {}, frenoHasta = 0, dicho = nil, horas = 0, trafico = Huddle.mapa.traficoNuevo(), desde = nil, recorrido = nil, turno = 0, envio = nil, plano = 0, alertas = nil, previa = nil, previaHasta = 0, vigilado = -Huddle.alertas.CADA_MS, grabado = -Huddle.reportes.CADA_MS, evaluar = nil }
 Huddle.mapa.actual = m
 
 local function enlazado()
@@ -208,7 +208,8 @@ local function empezar(ahora, cuantos)
   local ve = m.una or (m.cada > 0 and ahora - m.ultimo >= cada)
   local pisa = m.horas > 0 and ahora - m.muestra >= MUESTRA_MS
   local vigila = m.alertas ~= nil and conAlertas() and (ve or ahora - m.vigilado >= Huddle.mapa.cadencia(Huddle.alertas.CADA_MS, cuantos))
-  if not ve and not pisa and not vigila then return false end
+  local graba = Huddle.reportes.actual.graba() and ahora - m.grabado >= Huddle.mapa.cadencia(Huddle.reportes.CADA_MS, cuantos)
+  if not ve and not pisa and not vigila and not graba then return false end
   local lista = {}
   for f in pairs(Huddle.estado.jugadores) do lista[#lista + 1] = f end
   if ve then
@@ -217,7 +218,8 @@ local function empezar(ahora, cuantos)
   end
   if pisa then m.muestra = ahora end
   if vigila then m.vigilado = ahora end
-  m.lectura = { ve = ve, pisa = pisa, vigila = vigila, cada = m.cada > 0 and cada or 0, lista = lista, i = 1, puntos = {}, ocupados = {} }
+  if graba then m.grabado = ahora end
+  m.lectura = { ve = ve, pisa = pisa, vigila = vigila, graba = graba, cada = m.cada > 0 and cada or 0, lista = lista, i = 1, puntos = {}, ocupados = {} }
   return true
 end
 
@@ -229,7 +231,7 @@ local function avanzar()
     local j = Huddle.estado.jugadores[f]
     if j then
       local ok, p, coche
-      if l.ve or l.vigila then
+      if l.ve or l.vigila or l.graba then
         p, coche = leer(f, j)
         if #l.puntos < 2048 then l.puntos[#l.puntos + 1] = p end
       else
@@ -242,6 +244,7 @@ local function avanzar()
   l.i = fin + 1
   if l.i <= #l.lista then return end
   m.lectura, m.tick = nil, nil
+  if l.graba then Huddle.reportes.actual.muestra(l.puntos) end
   if l.pisa and m.horas > 0 and not m.recorrido then m.recorrido = { ocupados = l.ocupados } end
   if l.vigila and m.alertas then m.evaluar = Huddle.alertas.empezar(m.alertas, l.puntos, GetGameTimer(), os.time() // 60) end
   if l.ve and enlazado() then TriggerEvent("huddle:enlace:binario", Huddle.mapa.trama(l.puntos, l.cada, false)) end

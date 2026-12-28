@@ -21,10 +21,27 @@ function Huddle.staff.huella(sal, tipo, valor)
   return Huddle.sha256(sal .. tipo .. ":" .. valor):sub(1, 32)
 end
 
+local function sinCodigos(valor)
+  if not valor:find("[%^~]") then return valor end
+  local r, n = {}, 0
+  for i = 1, #valor do
+    local c = valor:sub(i, i)
+    if c:find("%d") and r[n] == "^" then
+      n = n - 1
+    elseif c == "~" and n > 1 and r[n - 1] == "~" and r[n]:find("%a") then
+      n = n - 2
+    else
+      n = n + 1
+      r[n] = c
+    end
+  end
+  return table.concat(r, "", 1, n)
+end
+
 function Huddle.staff.limpiar(valor, largo)
   if type(valor) ~= "string" then return "" end
   if not utf8.len(valor) then valor = valor:gsub("[\128-\255]", "") end
-  valor = valor:gsub("%^%d", ""):gsub("~%a~", ""):gsub("[%c]", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+  valor = sinCodigos(valor):gsub("[%c]", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
   if utf8.len(valor) > largo then valor = valor:sub(1, utf8.offset(valor, largo + 1) - 1) end
   return valor
 end

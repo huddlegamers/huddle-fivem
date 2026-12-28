@@ -233,6 +233,12 @@ function Arnes.instalar(a)
   end
   _G.StartResource = function(nombre) return a.recursos[nombre] ~= nil and poner(nombre) end
   _G.SetResourceKvp = function(k, v) a.kvp[k] = v end
+  _G.SetConvar = function(k, v) a.convars[k] = v end
+  _G.GetPlayers = function()
+    local r = {}
+    for f in pairs(a.jugadores) do if f < 65536 then r[#r + 1] = tostring(f) end end
+    return r
+  end
   _G.GetResourceKvpString = function(k) return a.kvp[k] end
   _G.DeleteResourceKvp = function(k) a.kvp[k] = nil end
   _G.SetResourceKvpNoSync = _G.SetResourceKvp
@@ -347,6 +353,12 @@ function Arnes.instalar(a)
   _G.DropPlayer = function(f, motivo) a.expulsados[#a.expulsados + 1] = { f = tonumber(f), motivo = motivo } end
   _G.TriggerClientEvent = function(nombre, f, ...) a.cliente[#a.cliente + 1] = { nombre = nombre, f = f, args = table.pack(...) } end
   _G.RegisterCommand = function(nombre, fn) a.comandos[nombre] = fn end
+  _G.GetRegisteredCommands = function()
+    local r = {}
+    for n in pairs(a.comandos) do r[#r + 1] = { name = n, resource = "huddle", arity = -1 } end
+    for n, de in pairs(a.ajenos or {}) do r[#r + 1] = { name = n, resource = de, arity = -1 } end
+    return r
+  end
   _G.RegisterNetEvent = function(nombre, fn) if fn then _G.AddEventHandler(nombre, fn) end end
   _G.GetPlayerEndpoint = function(f)
     local j = a.jugadores[f]
@@ -389,9 +401,9 @@ function Arnes.instalar(a)
   _G.os = setmetatable({ time = function(t) if t then return os_time(t) end return a.epoca + a.reloj // 1000 end }, { __index = os })
 end
 
-function Arnes.comando(a, nombre, f, args)
+function Arnes.comando(a, nombre, f, args, crudo)
   _G.source = f
-  a.comandos[nombre](f, args or {}, "")
+  a.comandos[nombre](f, args or {}, crudo or "")
 end
 
 function Arnes.resolver(raiz)
@@ -430,6 +442,13 @@ function Arnes.reiniciar(a, raiz, caido)
   a.hilos = {}
   Huddle = nil
   Arnes.cargar(a, raiz)
+end
+
+function Arnes.apagar(a, raiz)
+  a.convars.huddle_arranque = nil
+  a.jugadores = {}
+  a.reloj = 0
+  Arnes.reiniciar(a, raiz, true)
 end
 
 function Arnes.paso(a, ms)

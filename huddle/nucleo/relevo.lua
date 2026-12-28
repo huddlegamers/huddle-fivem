@@ -33,7 +33,7 @@ function Huddle.relevo.componer(estado, enCola, ahoraS, ahoraMs)
   for f, j in pairs(estado.temporales) do
     local desde = estado.enCamino[f]
     if desde and ahoraMs - desde <= Huddle.relevo.cargaMs then
-      r.t[#r.t + 1] = { f = f, l = j.licencia, u = j.usuario, s = j.staff == true, k = (j.sabeMapa or 0) > 0, ka = (j.sabeMapa or 0) > 1 or nil, d = j.debil == true }
+      r.t[#r.t + 1] = { f = f, l = j.licencia, u = j.usuario, s = j.staff == true, k = (j.sabeMapa or 0) > 0, ka = (j.sabeMapa or 0) & 2 > 0 or nil, ki = (j.sabeMapa or 0) & 4 > 0 or nil, d = j.debil == true }
     end
   end
   return r
@@ -82,7 +82,7 @@ function Huddle.relevo.leer(crudo, ahoraS)
     if i > GENTE_MAXIMA then break end
     local f = type(x) == "table" and entero(x.f, 1, 1 << 31)
     if f and licencia(x.l) then
-      r.temporales[f] = { usuario = texto(x.u, 64), licencia = x.l, staff = x.s == true, sabeMapa = x.ka == true and 2 or x.k == true and 1 or 0, debil = x.d == true or nil }
+      r.temporales[f] = { usuario = texto(x.u, 64), licencia = x.l, staff = x.s == true, sabeMapa = (x.k == true and 1 or 0) + (x.ka == true and 2 or 0) + (x.ki == true and 4 or 0), debil = x.d == true or nil }
     end
   end
   for i, x in ipairs(lista(d.m)) do

@@ -28,6 +28,7 @@ function Huddle.sanciones.texto(servidor, sal, e)
   end
   local partes = { "hgfx-sancion-1", servidor, sal, e.i, fin, e.z, e.m, table.concat(e.h, ",") }
   if e.c == 1 then partes[#partes + 1] = "compartida" elseif e.c ~= nil then return nil end
+  if type(e.a) == "string" and #e.a <= 32 then partes[#partes + 1] = "mantenida " .. e.a elseif e.a ~= nil then return nil end
   return table.concat(partes, "\n")
 end
 

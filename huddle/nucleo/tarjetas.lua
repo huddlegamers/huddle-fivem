@@ -47,6 +47,16 @@ function Huddle.tarjetas.codigo(d, T, comunidad)
   return tarjeta(cuerpo, acciones)
 end
 
+function Huddle.tarjetas.apelar(partes, r, T)
+  local cuerpo = { texto(partes[1], { size = "Medium", weight = "Bolder" }) }
+  for i = 2, #partes - 1 do cuerpo[#cuerpo + 1] = texto(partes[i], { spacing = "Medium" }) end
+  cuerpo[#cuerpo + 1] = texto(T("ape_tarjeta" .. Huddle.apelaciones.clase(r.p)), { spacing = "Large", separator = true })
+  cuerpo[#cuerpo + 1] = texto(r.c, { size = "ExtraLarge", weight = "Bolder", fontType = "Monospace", horizontalAlignment = "Center", spacing = "Medium" })
+  cuerpo[#cuerpo + 1] = texto(T("ape_tarjeta_vale", { min = r.m }), { isSubtle = true, spacing = "Medium" })
+  if r.a then cuerpo[#cuerpo + 1] = texto(T("ape_otra"), { spacing = "Medium" }) end
+  return tarjeta(cuerpo, { { ["type"] = "Action.Submit", title = T("ape_cerrar"), data = { accion = "cerrar" } } })
+end
+
 function Huddle.tarjetas.confirmar(nombre, aviso, T)
   local cuerpo = {
     texto(T("confirmar_titulo"), { size = "Large", weight = "Bolder" }),

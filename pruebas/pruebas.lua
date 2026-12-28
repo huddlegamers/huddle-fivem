@@ -1818,6 +1818,7 @@ local function intentar(a, en, f, ids, tokens)
   Arnes.avanzar(a, 1100)
   contestar(a, en, 1)
   Arnes.avanzar(a, 600)
+  if not d.hecho and #deTipo(en, "apela") > 0 then Arnes.avanzar(a, 4000) end
   return d
 end
 
@@ -1850,7 +1851,7 @@ prueba("sanciones: quien vuelve con otra licencia y el mismo Discord no entra, y
   local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A), "i" .. hs("discord", DISCORD) }, fin) })
   local d = intentar(a, en, 5, { license = LIC_B, discord = DISCORD }, { "3:nuevo" })
   verdad(d.hecho, "respuesta")
-  igual(d.motivo, "No puedes entrar en Bahía Cobalto hasta el 18-01-2027 22:10. Motivo: Conducción temeraria. Referencia: S-AAAAAA.")
+  igual(d.motivo, "No puedes entrar en Bahía Cobalto hasta el 18-01-2027 22:10. Motivo: Conducción temeraria. Referencia: S-AAAAAA. " .. Huddle.textos("es")("ape_sin_enlace"))
   Arnes.avanzar(a, 1100)
   local m = dePieza(en, "ampliar")
   igual(#m, 1)
@@ -1869,7 +1870,7 @@ end
 prueba("sanciones: dos tokens en común bloquean y uno solo deja entrar y avisa con sus huellas, una sola vez (PS-11)", function()
   local a, en = conSanciones({ sancion("S-BBBBBB", { "i" .. hs("license", LIC_A), "k" .. hs("token", "3:uno"), "k" .. hs("token", "4:dos") }) })
   local d = intentar(a, en, 5, { license = LIC_B }, { "3:uno", "4:dos", "5:tres" })
-  igual(d.motivo, "No puedes volver a entrar en Bahía Cobalto. Motivo: Conducción temeraria. Referencia: S-BBBBBB.")
+  igual(d.motivo, "No puedes volver a entrar en Bahía Cobalto. Motivo: Conducción temeraria. Referencia: S-BBBBBB. " .. Huddle.textos("es")("ape_equipo"))
   acusar(a, en)
   local e = entrar(a, en, 6, { license = LIC_C }, { "3:uno", "9:otro" })
   verdad(e.hecho and e.motivo == nil, "entra")
@@ -1930,7 +1931,7 @@ prueba("sanciones: con más de 3 personas distintas solo por equipo se las deja 
   local primera = entrar(a, en, 16, { license = equipoComun(1), discord = "discord:9011" }, comun)
   verdad(primera.hecho and primera.motivo == nil, "y desde entonces, las demás también")
   local suya = Arnes.conectar(a, 17, { license = LIC_A }, comun)
-  Arnes.avanzar(a, 1100)
+  Arnes.avanzar(a, 5100)
   verdad(suya.motivo and suya.motivo:find("S-GGGGGG", 1, true), "la persona suspendida sigue fuera")
 end)
 
@@ -2204,7 +2205,7 @@ prueba("sanciones: por HTTPS la lista llega con la clave y la sal, y solo se pid
   Huddle.estado.staff.sanciones = true
   Arnes.avanzar(a, 602000)
   igual(#pedidas, 1)
-  igual(pedidas[1].version, "1.12.0")
+  igual(pedidas[1].version, "1.14.0")
   igual(pedidas[1].sanciones.z, "Europe/Madrid")
   igual(Huddle.estado.san.v, 4)
   verdad(Huddle.estado.san.ix.porId["S-AAAAAA"])
@@ -2818,7 +2819,7 @@ prueba("T-256: los comodines cargan todas las piezas y el orden dentro de cada u
   local normal = Arnes.resolver(RAIZ)
   local vistos, esperados = {}, {}
   for _, x in ipairs(normal) do vistos[x] = true end
-  for _, x in ipairs({ "alertas", "cola", "consola", "lista", "mapa", "ordenes", "relevo", "sanciones", "sha256", "staff", "tarjetas", "textos" }) do esperados[#esperados + 1] = "nucleo/" .. x .. ".lua" end
+  for _, x in ipairs({ "alertas", "apelaciones", "cola", "consola", "lista", "mapa", "ordenes", "relevo", "reportes", "sanciones", "sha256", "staff", "tarjetas", "textos" }) do esperados[#esperados + 1] = "nucleo/" .. x .. ".lua" end
   for _, x in ipairs({ "esx", "ninguno", "qbcore", "qbox", "revivir" }) do esperados[#esperados + 1] = "adaptadores/" .. x .. ".lua" end
   for _, x in ipairs(esperados) do verdad(vistos[x], x) end
   igual(normal[#normal - 2], "servidor.lua")
@@ -3042,7 +3043,7 @@ prueba("T-256: congelados, avisos sin aceptar, tiempo de sesión y quien estaba 
   Arnes.disparar(a, "huddle:aviso:entendido", 5, "2000000000000001")
   local desde = Huddle.estado.jugadores[5].desde
   verdad(desde)
-  Huddle.estado.temporales[70007] = { usuario = "01JCARGANDO", licencia = LIC_C, staff = true, sabeMapa = 2 }
+  Huddle.estado.temporales[70007] = { usuario = "01JCARGANDO", licencia = LIC_C, staff = true, sabeMapa = 3 }
   Huddle.estado.enCamino[70007] = a.reloj
   Huddle.estado.movimientos = { { t = "e", u = "01JX" } }
   a.jugadores[6].ids.license = "license:" .. string.rep("6", 40)
@@ -3072,7 +3073,7 @@ prueba("T-256: congelados, avisos sin aceptar, tiempo de sesión y quien estaba 
   Arnes.unir(a, 70007, 7)
   igual(Huddle.estado.jugadores[7].usuario, "01JCARGANDO")
   igual(Huddle.estado.jugadores[7].staff, true)
-  igual(Huddle.estado.jugadores[7].sabeMapa, 2, "lo que sabe del mapa y de las alertas")
+  igual(Huddle.estado.jugadores[7].sabeMapa, 3, "lo que sabe del mapa y de las alertas")
 end)
 
 prueba("T-256: el relevo de una persona no pasa a otra que tenga su número", function()
@@ -4057,6 +4058,650 @@ prueba("FX10: si el enlace se corta deja de mirar, y los textos están en los do
     local T = Huddle.textos(i)
     for tipo in pairs(Huddle.consola.ORDENES) do verdad(T("orden_" .. tipo) ~= "orden_" .. tipo, i .. tipo) end
   end
+end)
+
+local function conReportes(opciones)
+  opciones = opciones or {}
+  local a, en = montarEnlace(nil, opciones.convars)
+  abrirEnlace(a, en)
+  recibir(a, { t = "permisos", panel = true, ordenes = true, nombre = "Bahía Cobalto" })
+  recibir(a, { t = "sal", s = SAL })
+  Arnes.avanzar(a, 1100)
+  contestar(a, en, 1)
+  a.convars.onesync = opciones.onesync or "on"
+  for k, v in pairs(opciones.convars or {}) do a.convars[k] = v end
+  a.ajenos = opciones.ajenos
+  recibir(a, { t = "repa", on = true, i = opciones.instantanea == true })
+  Arnes.avanzar(a, 21000)
+  return a, en
+end
+
+local function dentro(a, en, f, licencia, pos)
+  entrar(a, en, f, { license = licencia })
+  a.jugadores[f].pos = pos
+  Arnes.avanzar(a, 1100)
+  contestar(a, en, 1)
+  Huddle.estado.jugadores[f] = Huddle.estado.jugadores[f] or { licencia = licencia, sabeMapa = 7 }
+  Huddle.estado.staff.refs[f] = { r = "J-AAAAA" .. string.char(64 + f), m = 0 }
+  Arnes.disparar(a, "huddle:listo", f)
+end
+
+local function correr(a, en, ms)
+  local desde = 1
+  for _ = 1, ms // 2000 do
+    Arnes.avanzar(a, 2000)
+    desde = contestar(a, en, desde) + 1
+  end
+end
+
+local function chats(a, f)
+  local r = {}
+  for _, c in ipairs(a.cliente) do
+    if c.nombre == "chat:addMessage" and c.f == f then r[#r + 1] = c.args[1].args[2] end
+  end
+  return r
+end
+
+local function ultimoChat(a, f)
+  local r = chats(a, f)
+  return r[#r]
+end
+
+prueba("FS-17: /reporte manda quién, dónde, quién hay a menos de 30 m en la misma instancia y sobre quién va, sin datos en claro", function()
+  local a, en = conReportes()
+  dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+  dentro(a, en, 6, LIC_B, { x = 129, y = 200 })
+  dentro(a, en, 7, LIC_C, { x = 131, y = 200 })
+  dentro(a, en, 8, "license:" .. string.rep("d", 40), { x = 101, y = 200, inst = 4 })
+  Arnes.comando(a, "reporte", 5, { "#7", "embiste" }, 'reporte #7 embiste "a posta" ^1~r~coches')
+  local r = deTipo(en, "reporte")
+  igual(#r, 1)
+  igual(r[1].x, '#7 embiste "a posta" coches')
+  igual(r[1].p[1], 100)
+  igual(#r[1].c, 1, "a 29 m sí; a 31 m o en otra instancia no")
+  igual(r[1].c[1][1], 6)
+  igual(r[1].so[1], 7, "se puede señalar a quien no está cerca con #")
+  igual(r[1].so[3], "J-AAAAAG")
+  local texto = Arnes.json.encode(r[1])
+  verdad(not texto:find(LIC_A, 1, true) and not texto:find("203.0.113.7", 1, true), "ni licencia ni IP")
+  igual(#chats(a, 5), 0, "no dice que ha llegado hasta que Huddle lo confirma")
+  recibir(a, { t = "rep", q = r[1].q, r = "R-5KD2" })
+  igual(ultimoChat(a, 5), "Reporte enviado. El staff lo verá en Huddle.")
+end)
+
+prueba("FS-17: un número suelto al principio solo señala si esa persona está cerca", function()
+  local a, en = conReportes()
+  dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+  dentro(a, en, 2, LIC_B, { x = 900, y = 200 })
+  Arnes.comando(a, "report", 5, { "2", "personas", "disparan" })
+  local r = deTipo(en, "reporte")
+  igual(r[1].x, "2 personas disparan")
+  igual(r[1].so, nil)
+  a.jugadores[2].pos = { x = 105, y = 200 }
+  recibir(a, { t = "rep", q = r[1].q, e = "lleno" })
+  Arnes.comando(a, "report", 5, { "2", "me", "sigue" })
+  igual(deTipo(en, "reporte")[2].so[1], 2)
+end)
+
+prueba("PS-15: dos seguidos: el segundo dice cuánto esperar, también al volver a entrar; vacío o largo no gasta el turno", function()
+  local a, en = conReportes()
+  dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+  Arnes.comando(a, "reporte", 5, {})
+  verdad(ultimoChat(a, 5):find("/reporte #12", 1, true), "ayuda con ejemplo")
+  Arnes.comando(a, "reporte", 5, { string.rep("a", 301) })
+  verdad(ultimoChat(a, 5):find("300", 1, true))
+  igual(#deTipo(en, "reporte"), 0)
+  Arnes.comando(a, "reporte", 5, { "uno" })
+  Arnes.comando(a, "reporte", 5, { "dos" })
+  igual(#deTipo(en, "reporte"), 1, "mientras se envía no sale otro")
+  recibir(a, { t = "rep", q = deTipo(en, "reporte")[1].q, r = "R-5KD2" })
+  correr(a, en, 60000)
+  Arnes.comando(a, "reporte", 5, { "dos" })
+  verdad(ultimoChat(a, 5):match("^Espera %d+ s para enviar otro reporte%.$"), ultimoChat(a, 5))
+  correr(a, en, 62000)
+  Arnes.comando(a, "reporte", 5, { "dos" })
+  igual(#deTipo(en, "reporte"), 2)
+end)
+
+prueba("sin conexión con Huddle el jugador lo sabe y no gasta su turno; si nadie confirma, se reintenta una vez y se dice", function()
+  local a, en = conReportes()
+  dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "cerrado")
+  Arnes.comando(a, "reporte", 5, { "uno" })
+  verdad(ultimoChat(a, 5):find("no se ha enviado", 1, true), ultimoChat(a, 5))
+  igual(#deTipo(en, "reporte"), 0)
+  Arnes.disparar(a, "huddle:enlace:estado", nil, "abierto")
+  Arnes.comando(a, "reporte", 5, { "uno" })
+  correr(a, en, 10000)
+  local r = deTipo(en, "reporte")
+  igual(#r, 2)
+  igual(r[1].q, r[2].q, "el mismo, para que no se duplique")
+  correr(a, en, 10000)
+  igual(#deTipo(en, "reporte"), 2)
+  verdad(ultimoChat(a, 5):find("no ha confirmado", 1, true))
+end)
+
+prueba("con Huddle caído al arrancar, /reporte existe y dice que no se ha enviado", function()
+  local a = conReportes()
+  a.comandos = {}
+  Arnes.reiniciar(a, RAIZ)
+  igual(a.comandos.reporte, nil)
+  Arnes.avanzar(a, 21000)
+  verdad(a.comandos.reporte and a.comandos.report, "recuerda que estaban encendidos")
+  a.jugadores[5] = { ids = { license = LIC_A }, vivo = true, nombre = "Jugador5" }
+  Huddle.estado.jugadores[5] = { licencia = LIC_A }
+  Arnes.comando(a, "reporte", 5, { "uno" })
+  verdad(ultimoChat(a, 5):find("no se ha enviado", 1, true))
+end)
+
+prueba("los errores de Huddle se explican, en español y en inglés", function()
+  local a, en = conReportes()
+  dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+  local vistos = {}
+  for _, e in ipairs({ "abiertos", "lleno", "apagado", "espera" }) do
+    Arnes.comando(a, "reporte", 5, { "uno" })
+    local r = deTipo(en, "reporte")
+    recibir(a, { t = "rep", q = r[#r].q, e = e, s = 90 })
+    verdad(not vistos[ultimoChat(a, 5)], e)
+    vistos[ultimoChat(a, 5)] = true
+  end
+  igual(ultimoChat(a, 5), "Espera 90 s para enviar otro reporte.")
+  local es, ing = Huddle.textos("es"), Huddle.textos("en")
+  for _, k in ipairs({ "rep_enviado", "rep_enviando", "rep_espera", "rep_abiertos", "rep_lleno", "rep_apagado", "rep_sin_enlace", "rep_sin_confirmar", "rep_largo", "rep_ayuda", "rep_respuesta", "rep_choque", "rep_choque_tarde", "rep_sin_comando", "rep_nombre_malo", "aviso_instantanea" }) do
+    verdad(es(k) ~= k and ing(k) ~= k and es(k) ~= ing(k), k)
+  end
+  for _, T in ipairs({ es, ing }) do
+    for _, k in ipairs({ "aviso_instantanea_dentro", "aviso_todo_dentro" }) do verdad(#T(k) <= 99, "cabe en la pantalla del juego: " .. k .. " " .. #T(k)) end
+  end
+end)
+
+prueba("otro recurso con /report: no se le quita, se avisa y Huddle lo sabe; se puede cambiar el nombre", function()
+  local a, en = conReportes({ ajenos = { report = "ox_reportes" } })
+  verdad(a.comandos.reporte)
+  igual(a.comandos.report, nil)
+  igual(impresosCon(a, "ox_reportes ya usa /report"), 1)
+  local e = deTipo(en, "repe")
+  igual(#e, 1)
+  igual(e[1].c[1], "reporte")
+  igual(e[1].x[1][2], "ox_reportes")
+  a.ajenos.reporte = "tarde"
+  for _, fn in ipairs(a.manejadores["onResourceStart"]) do fn("tarde") end
+  Arnes.avanzar(a, 2000)
+  igual(impresosCon(a, "tarde también usa /reporte"), 1)
+  local b = conReportes({ convars = { huddle_reporte = "Soporte, /ayuda_staff" } })
+  verdad(b.comandos.soporte and b.comandos.ayuda_staff)
+  igual(b.comandos.reporte, nil)
+  local c = conReportes({ convars = { huddle_reporte = "con espacio malo ñ" } })
+  verdad(c.comandos.reporte and c.comandos.report)
+  igual(impresosCon(c, "huddle_reporte no vale"), 1)
+end)
+
+prueba("con los reportes apagados en Huddle no se registra ningún comando", function()
+  local a, en = conStaff()
+  recibir(a, { t = "repa", on = false, i = false })
+  Arnes.avanzar(a, 30000)
+  igual(a.comandos.reporte, nil)
+  igual(a.comandos.report, nil)
+  igual(#deTipo(en, "repe"), 0)
+end)
+
+prueba("la respuesta del staff sale en pantalla y en el chat; si está cargando, al terminar; si no está, se dice", function()
+  local a, en = conReportes()
+  dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+  a.epoca = 1765900000 - a.reloj // 1000
+  local function orden(id, d)
+    local o = { id = id, tipo = "responder", d = Arnes.json.encode(d), e = 1765900000000, c = 1765900030000 }
+    o.firma = Huddle.hmac(VECTOR.hc, Huddle.ordenes.texto("AbCdEfGhIjKl", o))
+    recibir(a, { t = "orden", o = o })
+    for _, m in ipairs(en.enviados) do if m.t == "resultado" and m.id == id then return m.estado end end
+  end
+  igual(orden("00000000000000a1", { j = "J-AAAAAE", r = "R-5KD2", texto = "Lo estamos ~r~mirando", por = "Rafa Prueba" }), "hecho")
+  igual(ultimoChat(a, 5), "Respuesta del staff a tu reporte: Lo estamos mirando")
+  local m = a.cliente[#a.cliente]
+  igual(m.nombre, "huddle:mensaje")
+  igual(impresosCon(a, "Rafa Prueba · respuesta al reporte R-5KD2: Lo estamos mirando"), 1)
+  igual(impresosCon(a, "Jugador5: Lo"), 0, "la consola no dice quién reportó")
+  igual(orden("00000000000000a2", { j = "J-BBBBBB", r = "R-5KD2", texto = "x" }), "objetivo_cambiado")
+  igual(orden("00000000000000a3", { j = "J-AAAAAE", r = "x", texto = "x" }), "rechazada")
+  Huddle.reportes.actual.listos[5] = nil
+  igual(orden("00000000000000a4", { j = "J-AAAAAE", r = "R-5KD2", texto = "Al volver" }), nil)
+  Arnes.disparar(a, "huddle:listo", 5)
+  igual(a.cliente[#a.cliente].nombre, "huddle:aviso", "al entrar se queda hasta que la cierra")
+  igual(a.cliente[#a.cliente].args[3], "Al volver")
+  Huddle.reportes.actual.listos[5] = nil
+  igual(orden("00000000000000a5", { j = "J-AAAAAE", r = "R-5KD2", texto = "Se va" }), nil)
+  Arnes.disparar(a, "playerDropped", 5)
+  local fin
+  for _, x in ipairs(en.enviados) do if x.t == "resultado" and x.id == "00000000000000a5" then fin = x.estado end end
+  igual(fin, "objetivo_cambiado")
+end)
+
+prueba("códigos de color: quitar unos no deja otros", function()
+  Arnes.nuevo({})
+  local limpiar = Huddle.staff.limpiar
+  for entra, sale in pairs({ ["^^11hola"] = "hola", ["~~a~r~hola"] = "hola", ["^~r~1hola"] = "hola", ["^^^1112x"] = "2x", ["a ^ b ~ c"] = "a ^ b ~ c", ["~~g~~r~~x"] = "~~x", ["ñ^1ñ"] = "ññ" }) do igual(limpiar(entra, 50), sale, entra) end
+  local t = os.clock()
+  limpiar(string.rep("^", 20000) .. string.rep("1", 20000), 50)
+  verdad(os.clock() - t < 1, "en una pasada")
+end)
+
+prueba("#número de quien ya se había ido y de más de una persona: van aparte, con su ficha", function()
+  local a, en = conReportes()
+  dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+  dentro(a, en, 6, LIC_B, { x = 900, y = 200 })
+  dentro(a, en, 7, LIC_C, { x = 900, y = 200 })
+  dentro(a, en, 8, "license:" .. string.rep("d", 40), { x = 900, y = 200 })
+  Arnes.disparar(a, "playerDropped", 7)
+  Arnes.comando(a, "reporte", 5, { "#7", "con", "#6,", "#8", "y", "#999", "y", "#5" })
+  local r = deTipo(en, "reporte")[1]
+  igual(r.so[1], 6, "sobre el primero que sigue dentro")
+  igual(#r.no, 2)
+  igual(r.no[1][1], 7)
+  igual(r.no[1][3], "J-AAAAAG")
+  igual(r.no[1][5], nil, "se había ido")
+  igual(r.no[2][1], 8)
+  igual(r.no[2][5], true)
+  recibir(a, { t = "rep", q = r.q, e = "lleno" })
+  dentro(a, en, 7, "license:" .. string.rep("e", 40), { x = 900, y = 200 })
+  Huddle.estado.staff.refs[7] = { r = "J-NUEVAA", m = 0 }
+  Arnes.comando(a, "reporte", 5, { "#7", "embiste" })
+  r = deTipo(en, "reporte")[2]
+  igual(r.so[3], "J-NUEVAA")
+  igual(r.no[1][3], "J-AAAAAG", "con el número reutilizado, también quien lo tenía antes")
+  recibir(a, { t = "repa", on = false, i = false })
+  igual(next(Huddle.reportes.actual.idos), nil, "al apagarlos no se guarda a nadie")
+end)
+
+local function idosGuardados(a)
+  local r = {}
+  for k, v in pairs(a.kvp) do
+    if k:find("huddle:reportes:ido:", 1, true) == 1 then r[#r + 1] = Arnes.json.decode(v).p end
+  end
+  table.sort(r, function(x, y) return x[1] < y[1] end)
+  return r
+end
+
+local function reabrir(a)
+  local en = { urls = {}, billetes = {}, enviados = {}, esperas = {}, caidos = 0 }
+  engancharEnlace(en)
+  abrirEnlace(a, en)
+  recibir(a, { t = "permisos", panel = true, ordenes = true, nombre = "Bahía Cobalto" })
+  recibir(a, { t = "sal", s = SAL })
+  recibir(a, { t = "repa", on = true, i = false })
+  correr(a, en, 22000)
+  return en
+end
+
+prueba("quien se fue se recuerda tras reiniciar el recurso, actualizarse o caerse, también si se fue mientras tanto", function()
+  for _, como in ipairs({ "reinicio", "caido" }) do
+    local a, en = conReportes()
+    dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+    dentro(a, en, 7, LIC_C, { x = 900, y = 200 })
+    dentro(a, en, 8, "license:" .. string.rep("d", 40), { x = 900, y = 200 })
+    Huddle.estado.jugadores[8].usuario = "01JQUESEFUEMIENTRASTANTO00"
+    Arnes.disparar(a, "playerDropped", 7)
+    igual(#idosGuardados(a), 1, como)
+    a.jugadores[8] = nil
+    Arnes.reiniciar(a, RAIZ, como == "caido")
+    local r = idosGuardados(a)
+    igual(#r, 2, como .. ": y quien se fue con el recurso parado")
+    igual(r[1][3], "J-AAAAAG")
+    igual(r[2][4], "01JQUESEFUEMIENTRASTANTO00")
+    en = reabrir(a)
+    dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+    Arnes.comando(a, "reporte", 5, { "#7", "y", "#8" })
+    local m = deTipo(en, "reporte")[1]
+    igual(#m.no, 2, como)
+    igual(m.no[1][1], 7)
+    igual(m.no[1][2], "Jugador7")
+    igual(m.no[1][3], "J-AAAAAG")
+    igual(m.no[1][5], nil)
+    igual(m.no[2][4], "01JQUESEFUEMIENTRASTANTO00")
+    igual(m.mas, nil)
+  end
+end)
+
+prueba("al reiniciar el servidor los números vuelven a empezar: quien lleva ahora el #7 no carga con quien lo llevaba, y un número aún sin dar sigue siendo de quien lo tuvo", function()
+  local a, en = conReportes()
+  dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+  dentro(a, en, 7, LIC_C, { x = 900, y = 200 })
+  dentro(a, en, 8, "license:" .. string.rep("d", 40), { x = 900, y = 200 })
+  Huddle.estado.jugadores[8].usuario = "01JSEGUIADENTROALAPAGAR000"
+  Arnes.disparar(a, "playerDropped", 7)
+  local antes = a.convars.huddle_arranque
+  verdad(type(antes) == "string" and #antes == 16)
+  Arnes.apagar(a, RAIZ)
+  verdad(a.convars.huddle_arranque ~= antes, "otro arranque, otra marca")
+  igual(#idosGuardados(a), 3, "el 7 y los dos que seguían dentro")
+  en = reabrir(a)
+  dentro(a, en, 1, LIC_A, { x = 100, y = 200 })
+  Arnes.comando(a, "reporte", 1, { "#7", "me", "echó" })
+  local m = deTipo(en, "reporte")[1]
+  igual(#m.no, 1, "nadie ha llevado todavía ese número")
+  igual(m.no[1][3], "J-AAAAAG")
+  recibir(a, { t = "rep", q = m.q, e = "lleno" })
+  Arnes.reiniciar(a, RAIZ)
+  igual(#idosGuardados(a), 3, "y sigue así si luego se reinicia solo el recurso")
+  en = reabrir(a)
+  dentro(a, en, 1, LIC_A, { x = 100, y = 200 })
+  dentro(a, en, 7, "license:" .. string.rep("e", 40), { x = 900, y = 200 })
+  Huddle.estado.staff.refs[7] = { r = "J-NUEVAA", m = 0 }
+  igual(#idosGuardados(a), 1, "ya tiene dueño nuevo; queda el 8")
+  Arnes.comando(a, "reporte", 1, { "#7", "embiste" })
+  m = deTipo(en, "reporte")[1]
+  igual(m.so[1], 7)
+  igual(m.no, nil, "nadie más")
+  recibir(a, { t = "rep", q = m.q, e = "lleno" })
+  Arnes.disparar(a, "playerDropped", 7)
+  Arnes.reiniciar(a, RAIZ)
+  en = reabrir(a)
+  dentro(a, en, 1, LIC_A, { x = 100, y = 200 })
+  Arnes.comando(a, "reporte", 1, { "#7", "embistió" })
+  m = deTipo(en, "reporte")[1]
+  igual(#m.no, 1, "el de este arranque sí se recuerda")
+  igual(m.no[1][3], "J-NUEVAA")
+end)
+
+prueba("un fallo del almacén no corta la salida de nadie, ni la carga, y se dice una vez", function()
+  local a, en = conReportes()
+  dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+  dentro(a, en, 7, LIC_C, { x = 900, y = 200 })
+  local bien = { SetResourceKvpNoSync, FlushResourceKvp, DeleteResourceKvpNoSync, StartFindKvp }
+  local function roto() error("disco lleno") end
+  SetResourceKvpNoSync, FlushResourceKvp, DeleteResourceKvpNoSync = roto, roto, roto
+  Arnes.disparar(a, "playerDropped", 7)
+  igual(Huddle.estado.jugadores[7], nil, "ha salido del todo")
+  igual(Huddle.estado.huellas[7], nil)
+  Huddle.reportes.actual.repaso = 0
+  Huddle.reportes.actual.ronda()
+  Arnes.comando(a, "reporte", 5, { "#7", "me", "echó" })
+  igual(deTipo(en, "reporte")[1].no[1][1], 7, "y se recuerda mientras dure el recurso")
+  local n = 0
+  for _, l in ipairs(a.impresos) do if l:find("No se puede escribir en el almacén", 1, true) then n = n + 1 end end
+  igual(n, 1)
+  SetResourceKvpNoSync, FlushResourceKvp, DeleteResourceKvpNoSync, StartFindKvp = bien[1], bien[2], bien[3], roto
+  igual(Huddle.reportes.nueva({ servidor = "x", T = Huddle.textos and function(k) return k end, estado = {} }).on, true, "la lectura rota no tumba el arranque")
+  StartFindKvp = bien[4]
+end)
+
+prueba("quien se fue: 24 horas y 1.000 personas como mucho, también lo guardado; apagados o con basura, nada", function()
+  local a = conReportes()
+  local ahora = os.time()
+  for i = 1, 1005 do a.kvp["huddle:reportes:ido:" .. i .. ":" .. (ahora - 2000 + i)] = Arnes.json.encode({ en = ahora - 2000 + i, p = { i, "Uno", false, false } }) end
+  a.kvp["huddle:reportes:ido:7000:1"] = Arnes.json.encode({ en = ahora - 86401, p = { 7000, "Ayer", false, false } })
+  a.kvp["huddle:reportes:ido:7001:1"] = "{"
+  Arnes.reiniciar(a, RAIZ)
+  local r = idosGuardados(a)
+  igual(#r, 1000)
+  igual(r[1][1], 6, "se van los más antiguos")
+  igual(r[1000][1], 1005)
+  igual(#Huddle.reportes.actual.idos, 1000)
+  a.epoca = (a.epoca or 0) + 86500
+  Arnes.avanzar(a, 61000)
+  igual(#idosGuardados(a), 0, "pasado un día")
+  igual(#Huddle.reportes.actual.idos, 0)
+  a.kvp["huddle:reportes:ido:7:1"] = Arnes.json.encode({ en = os.time(), p = { 7, "x", false, false } })
+  a.kvp["huddle:reportes"] = nil
+  Arnes.reiniciar(a, RAIZ)
+  igual(#idosGuardados(a), 0, "con los reportes apagados")
+end)
+
+prueba("si no cabe todo el que sale, el reporte lo dice: el cercano 21 y el séptimo #número", function()
+  local a, en = conReportes()
+  for f = 5, 25 do dentro(a, en, f, "license:" .. string.format("%040x", f), { x = 100 + f / 10, y = 200 }) end
+  local function reportar(texto)
+    Arnes.comando(a, "reporte", 5, {}, "reporte " .. texto)
+    local r = deTipo(en, "reporte")
+    recibir(a, { t = "rep", q = r[#r].q, e = "lleno" })
+    return r[#r]
+  end
+  local m = reportar("jaleo")
+  igual(#m.c, 20)
+  igual(m.mas, nil, "20 caben")
+  m = reportar("#6 #7 #8 #9 #10 #11")
+  igual(#m.no, 5)
+  igual(m.mas, nil, "seis caben")
+  m = reportar("#6 #7 #8 #9 #10 #11 #12")
+  igual(#m.no, 5)
+  igual(m.mas, true, "el séptimo no")
+  igual(reportar("#6 #7 #8 #9 #10 #11 #999 #5").mas, nil, "un número que no es de nadie no cuenta")
+  Arnes.disparar(a, "playerDropped", 12)
+  a.jugadores[12] = nil
+  igual(reportar("#6 #7 #8 #9 #10 #11 #12").mas, true, "aunque se hubiera ido")
+  dentro(a, en, 26, LIC_B, { x = 100, y = 200 })
+  dentro(a, en, 27, LIC_C, { x = 100, y = 200 })
+  m = reportar("jaleo")
+  igual(#m.c, 20)
+  igual(m.mas, true, "el 21 no cabe")
+end)
+
+prueba("una respuesta repetida se enseña una vez, esté dentro o cargando", function()
+  local a, en = conReportes()
+  dentro(a, en, 5, LIC_A, { x = 100, y = 200 })
+  a.epoca = 1765900000 - a.reloj // 1000
+  local n = 0
+  local function orden(m)
+    n = n + 1
+    local o = { id = string.format("%016x", n), tipo = "responder", d = Arnes.json.encode({ j = "J-AAAAAE", r = "R-5KD2", m = m, texto = "Respuesta " .. m }), e = 1765900000000, c = 1765900030000 }
+    o.firma = Huddle.hmac(VECTOR.hc, Huddle.ordenes.texto("AbCdEfGhIjKl", o))
+    recibir(a, { t = "orden", o = o })
+    return o.id
+  end
+  local function estado(id)
+    for _, m in ipairs(en.enviados) do if m.t == "resultado" and m.id == id then return m.estado end end
+  end
+  local function veces(texto)
+    local r = 0
+    for _, c in ipairs(chats(a, 5)) do if c:find(texto, 1, true) then r = r + 1 end end
+    return r
+  end
+  igual(estado(orden(0)), "hecho")
+  igual(estado(orden(0)), "hecho", "la repetida se da por hecha")
+  igual(veces("Respuesta 0"), 1)
+  Huddle.reportes.actual.listos[5] = nil
+  local uno, dos, tres = orden(1), orden(1), orden(2)
+  igual(estado(uno), nil)
+  Arnes.disparar(a, "huddle:listo", 5)
+  igual(veces("Respuesta 1"), 1)
+  igual(veces("Respuesta 2"), 1)
+  for _, id in ipairs({ uno, dos, tres }) do igual(estado(id), "hecho") end
+end)
+
+local function conMovimiento(convars, instantanea)
+  local a, en = conReportes({ convars = convars, instantanea = instantanea })
+  recibir(a, { t = "permisos", panel = true, ordenes = true, mapa = true, nombre = "Bahía" })
+  dentro(a, en, 5, LIC_A, { x = 1000, y = 0 })
+  dentro(a, en, 6, LIC_B, { x = 1050, y = 0 })
+  dentro(a, en, 7, LIC_C, { x = 1300, y = 0 })
+  return a, en
+end
+
+prueba("aviso al entrar: con alertas e instantánea dice las dos; sin que Huddle la tenga encendida no se anuncia", function()
+  local convars = { huddle_mapa = "1", huddle_mapa_alertas = "1", huddle_mapa_instantanea = "1" }
+  local function dice(a, f)
+    Arnes.comando(a, "privacidad", f, {})
+    local todo = table.concat(chats(a, f), " ")
+    return todo:find("si salta una alerta", 1, true) ~= nil, todo:find("2 minutos de tu movimiento", 1, true) ~= nil
+  end
+  local a = conMovimiento(convars, true)
+  local alertas, foto = dice(a, 5)
+  verdad(alertas and foto, "las dos")
+  local b, en = conMovimiento(convars, false)
+  alertas, foto = dice(b, 5)
+  verdad(alertas and not foto, "solo las alertas")
+  Huddle.estado.jugadores[5].sabeMapa = 3
+  recibir(b, { t = "repa", on = true, i = true })
+  correr(b, en, 4000)
+  local avisos = {}
+  for _, c in ipairs(b.cliente) do if c.nombre == "huddle:aviso" and c.f == 5 then avisos[#avisos + 1] = c.args[3] end end
+  igual(avisos[#avisos], "El staff ve tu posición. Alertas y reportes cercanos guardan datos tuyos. Más: /privacidad")
+  igual(Huddle.estado.jugadores[5].sabeMapa, 7)
+  igual(GetResourceKvpString("huddle:reportes"), "2", "se acuerda al reiniciar")
+end)
+
+prueba("PS-28: la instantánea lleva 2 minutos y 10 segundos de quien estuvo a menos de 100 m, y nadie más", function()
+  local a, en = conMovimiento({ huddle_mapa = "1", huddle_mapa_instantanea = "1" }, true)
+  correr(a, en, 150000)
+  a.jugadores[6].pos.x = 1400
+  Arnes.comando(a, "reporte", 5, { "uno" })
+  recibir(a, { t = "rep", q = deTipo(en, "reporte")[1].q, r = "R-5KD2" })
+  correr(a, en, 6000)
+  igual(#deTipo(en, "repi"), 0, "espera a los 10 s de después")
+  correr(a, en, 6000)
+  local f = deTipo(en, "repi")
+  igual(#f, 1)
+  igual(f[1].id, "R-5KD2")
+  igual(#f[1].j, 2)
+  igual(f[1].j[1].f, 5)
+  igual(f[1].j[1].de, true)
+  igual(f[1].j[2].f, 6, "estuvo cerca antes de reportar")
+  for i = 2, #f[1].j[2].p, 3 do verdad(f[1].j[2].p[i] <= 1100, "ni una posición suya a más de 100 m") end
+  verdad(f[1].s >= 126 and f[1].s <= 132, "dura " .. f[1].s)
+  verdad(f[1].en >= 116 and f[1].en <= 120, "el reporte en " .. f[1].en)
+  verdad(#Arnes.json.encode(f[1]) < 65536)
+end)
+
+prueba("PS-28: apagada en Huddle o en server.cfg no se guarda ni el búfer, y el aviso al entrar lo dice si está encendida", function()
+  for _, x in ipairs({ { { huddle_mapa = "1" }, true }, { { huddle_mapa = "1", huddle_mapa_instantanea = "1" }, false }, { { huddle_mapa_instantanea = "1" }, true } }) do
+    local a, en = conMovimiento(x[1], x[2])
+    Arnes.avanzar(a, 20000)
+    igual(Huddle.reportes.actual.buf, nil)
+    Arnes.comando(a, "reporte", 5, { "uno" })
+    recibir(a, { t = "rep", q = deTipo(en, "reporte")[1].q, r = "R-5KD2" })
+    Arnes.avanzar(a, 15000)
+    igual(#deTipo(en, "repi"), 0)
+  end
+  local a = conMovimiento({ huddle_mapa = "1", huddle_mapa_instantanea = "1" }, true)
+  Arnes.comando(a, "privacidad", 5, {})
+  local visto = false
+  for _, t in ipairs(chats(a, 5)) do visto = visto or t:find("2 minutos de tu movimiento", 1, true) ~= nil end
+  verdad(visto)
+  recibir(a, { t = "repa", on = true, i = false })
+  igual(Huddle.reportes.actual.buf, nil, "al apagarla se borra lo que había en memoria")
+end)
+
+prueba("con 200 jugadores: lo que tarda /reporte y lo que ocupa la instantánea", function()
+  local a, en = conMovimiento({ huddle_mapa = "1", huddle_mapa_instantanea = "1" }, true)
+  for f = 10, 206 do
+    local l = "license:" .. string.format("%040x", f)
+    a.jugadores[f] = { ids = { license = l }, vivo = true, nombre = "Jugador" .. f, pos = { x = 1000 + f % 60, y = f % 40 } }
+    Huddle.estado.jugadores[f] = { licencia = l, sabeMapa = 7 }
+  end
+  correr(a, en, 140000)
+  local t = os.clock()
+  Arnes.comando(a, "reporte", 5, { "uno" })
+  local ms = (os.clock() - t) * 1000
+  igual(#deTipo(en, "reporte")[1].c, 20, "como mucho 20 cercanos")
+  verdad(deTipo(en, "reporte")[1].cn > 20)
+  recibir(a, { t = "rep", q = deTipo(en, "reporte")[1].q, r = "R-5KD2" })
+  correr(a, en, 12000)
+  local f = deTipo(en, "repi")[1]
+  igual(#f.j, 48)
+  local bytes = #Arnes.json.encode(f)
+  verdad(bytes < 131072, "cabe en un mensaje: " .. bytes)
+  io.write(string.format("      200 jugadores: /reporte %.2f ms, instantánea %d bytes\n", ms, bytes))
+end)
+
+local function esperarCodigo(a, en, f, ids, tokens, respuesta)
+  local d = Arnes.conectar(a, f, ids, tokens)
+  Arnes.avanzar(a, 1100)
+  local p = deTipo(en, "apela")
+  if respuesta and #p > 0 then
+    respuesta.t, respuesta.q = "apelo", p[#p].q
+    recibir(a, respuesta)
+    Arnes.avanzar(a, 600)
+  end
+  return d, p
+end
+
+prueba("apelaciones: la tarjeta enseña la referencia y el código, y solo viajan huellas de identidad", function()
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) })
+  local d, p = esperarCodigo(a, en, 5, { license = LIC_A, discord = DISCORD }, { "3:uno" }, { c = "ABCD-EFGH", m = 30 })
+  igual(#p, 1)
+  igual(p[1].s, "S-AAAAAA")
+  igual(p[1].k, nil, "sin huellas de equipo")
+  verdad(not Arnes.json.encode(p[1]):find(LIC_A, 1, true), "nada en claro")
+  verdad(not d.hecho, "la tarjeta se queda abierta")
+  local t = Arnes.json.encode(d.tarjetas[#d.tarjetas])
+  verdad(t:find("ABCD-EFGH", 1, true) and t:find("S-AAAAAA", 1, true) and t:find("huddlegamers.com/apelar", 1, true) and t:find("30 minutos", 1, true), "código, referencia, dirección y plazo")
+  d.responder({ accion = "cerrar" })
+  Arnes.avanzar(a, 600)
+  igual(d.motivo, "No puedes volver a entrar en Bahía Cobalto. Motivo: Conducción temeraria. Referencia: S-AAAAAA. Si crees que es un error, apela en huddlegamers.com/apelar con el código ABCD-EFGH (vale 30 minutos).")
+end)
+
+prueba("apelaciones: si levantan la sanción con la tarjeta abierta, lo dice; y si se mantuvo, la tarjeta lo dice aunque Huddle no conteste", function()
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) })
+  local d = esperarCodigo(a, en, 5, { license = LIC_A }, {}, { c = "ABCD-EFGH", m = 12 })
+  recibir(a, cambio(8, {}, { "S-AAAAAA" }))
+  Arnes.avanzar(a, 600)
+  igual(d.motivo, "Han levantado tu sanción. Vuelve a conectar.")
+  local e = sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) })
+  e.a = "24-12-2026"
+  igual(Huddle.sanciones.verificar(SERV, SALC, KO, e), false, "la fecha va firmada")
+  e.x = Huddle.hmac(KO, Huddle.sanciones.texto(SERV, SALC, e))
+  recibir(a, cambio(9, { e }))
+  Arnes.avanzar(a, 600)
+  local otra = esperarCodigo(a, en, 6, { license = LIC_A }, {}, { e = "ya" })
+  igual(otra.motivo, "No puedes volver a entrar en Bahía Cobalto. Motivo: Conducción temeraria. Referencia: S-AAAAAA. Tu apelación se revisó el 24-12-2026: se mantiene.")
+  local muda = Arnes.conectar(a, 7, { license = LIC_A }, {})
+  Arnes.avanzar(a, 5500)
+  verdad(muda.motivo:find("se revisó el 24-12-2026: se mantiene", 1, true), "sin respuesta")
+end)
+
+prueba("apelaciones: quien coincide solo por equipo no recibe código, y una respuesta rara o de otra petición no cuela", function()
+  local a, en = conSanciones({ sancion("S-BBBBBB", { "i" .. hs("license", LIC_A), "k" .. hs("token", "3:uno"), "k" .. hs("token", "4:dos") }) })
+  local d, p = esperarCodigo(a, en, 5, { license = LIC_B }, { "3:uno", "4:dos" })
+  igual(#p, 0, "ni lo pide")
+  verdad(d.motivo:find("solo por el equipo", 1, true), "lo explica")
+  local suya = Arnes.conectar(a, 6, { license = LIC_A }, {})
+  Arnes.avanzar(a, 1100)
+  p = deTipo(en, "apela")
+  recibir(a, { t = "apelo", q = string.rep("0", 16), c = "AAAA-AAAA", m = 30 })
+  Arnes.avanzar(a, 600)
+  igual(#suya.tarjetas, 0, "de otra petición")
+  recibir(a, { t = "apelo", q = p[1].q, c = "<b>-AAAA", m = 30 })
+  Arnes.avanzar(a, 600)
+  igual(#suya.tarjetas, 0, "código raro")
+  verdad(suya.motivo and not suya.motivo:find("<b>", 1, true), "sin copiarlo")
+end)
+
+prueba("apelaciones: con una pendiente de una cuenta sin vincular, la tarjeta sigue dando código, dice qué hacer y avisa de no enseñarlo", function()
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) })
+  local d = esperarCodigo(a, en, 5, { license = LIC_A }, {}, { c = "ABCD-EFGH", m = 30, p = 1 })
+  igual(#d.tarjetas, 1)
+  local texto = type(d.tarjetas[1]) == "string" and d.tarjetas[1] or Arnes.json.encode(d.tarjetas[1])
+  for _, x in ipairs({ "ABCD-EFGH", "Si la enviaste tú, entra ahora con este código desde la misma cuenta: así no pierdes nada y te llegará la respuesta. Si no, cámbiala por la tuya", "ni la retransmitas" }) do verdad(texto:find(x, 1, true), x) end
+  local otra = esperarCodigo(a, en, 6, { license = LIC_A }, {}, { c = "ABCD-EFGH", m = 30 })
+  texto = type(otra.tarjetas[1]) == "string" and otra.tarjetas[1] or Arnes.json.encode(otra.tarjetas[1])
+  verdad(not texto:find("Si la enviaste tú", 1, true), "sin pendiente, el texto normal")
+  verdad(not texto:find("Ya se usó antes un código", 1, true), "sin canjes, sin aviso")
+end)
+
+prueba("apelaciones: si ya se cambió una vez, la tarjeta no promete otro cambio; y si ya se usó un código, dice qué pasa al usar este", function()
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) })
+  local d = esperarCodigo(a, en, 5, { license = LIC_A }, {}, { c = "ABCD-EFGH", m = 30, p = 2, a = 1 })
+  local texto = type(d.tarjetas[1]) == "string" and d.tarjetas[1] or Arnes.json.encode(d.tarjetas[1])
+  for _, x in ipairs({ "ABCD-EFGH", "con un código no se puede cambiar más", "la cuenta que entró con el anterior dejará de ver la sanción" }) do verdad(texto:find(x, 1, true), x) end
+  verdad(not texto:find("cámbiala por la tuya", 1, true), "sin prometer lo gastado")
+  verdad(texto:find("díselo al staff con la referencia", 1, true) and not texto:find("vincula tu", 1, true), "sin pedir algo que no puede hacer quien está suspendido")
+  d.responder({ accion = "cerrar" })
+  Arnes.avanzar(a, 600)
+  verdad(d.motivo:find("no se puede cambiar más", 1, true) and d.motivo:find("Si es la misma cuenta, no cambia nada.", 1, true), "también al cerrar la tarjeta")
+end)
+
+prueba("apelaciones: cada negativa tiene su frase, en los dos idiomas", function()
+  local a, en = conSanciones({ sancion("S-AAAAAA", { "i" .. hs("license", LIC_A) }) })
+  for i, x in ipairs({ { e = "pendiente", dice = "todavía no la ha revisado" }, { e = "espera", dice = "demasiados códigos" }, { e = "pronto", d = "24-01-2027", dice = "a partir del 24-01-2027" }, { e = "fallo", dice = "dentro de unos minutos" } }) do
+    local d = esperarCodigo(a, en, 10 + i, { license = LIC_A }, {}, { e = x.e, d = x.d })
+    verdad(d.motivo and d.motivo:find(x.dice, 1, true), x.e)
+  end
+  local ES, EN = Huddle.textos("es"), Huddle.textos("en")
+  for _, k in ipairs({ "mantenida", "codigo", "codigo_ajena", "codigo_cambiada", "tarjeta", "tarjeta_ajena", "tarjeta_cambiada", "otra", "tarjeta_vale", "cerrar", "pendiente", "pronto", "espera", "equipo", "sin_enlace", "reconecta", "levantada" }) do verdad(ES("ape_" .. k) ~= EN("ape_" .. k), k) end
+  for _, k in ipairs({ "codigo_ajena", "tarjeta_ajena" }) do
+    verdad(ES("ape_" .. k):find("desde la misma cuenta", 1, true) and not ES("ape_" .. k):find("espera la respuesta", 1, true), k)
+    verdad(EN("ape_" .. k):find("from the same account", 1, true) and not EN("ape_" .. k):find("wait for the reply", 1, true), k)
+  end
+  for _, k in ipairs({ "codigo_cambiada", "tarjeta_cambiada" }) do verdad(not ES("ape_" .. k):find("vincula tu", 1, true) and not EN("ape_" .. k):find("link your", 1, true), k) end
 end)
 
 io.write(string.format("\n%d pruebas, %d fallos\n", total, fallos))
