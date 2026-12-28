@@ -8,6 +8,7 @@
 - [Todos los ajustes (convars)](https://huddlegamers.com/ayuda/fivem/convars)
 - [Comprobación final y mensajes de la consola](https://huddlegamers.com/ayuda/fivem/comprobar-y-consola)
 - [Recursos del servidor: encenderlo, protegidos y resultados](https://huddlegamers.com/ayuda/fivem/recursos-del-servidor)
+- [Rendimiento del servidor: si va bien o mal, y qué hacer](https://huddlegamers.com/ayuda/fivem/rendimiento-del-servidor)
 - [Reportes desde el juego](https://huddlegamers.com/ayuda/fivem/reportes)
 - [Apelaciones](https://huddlegamers.com/ayuda/fivem/apelaciones)
 - [Actualización automática](https://huddlegamers.com/ayuda/fivem/actualizacion-automatica)
@@ -26,6 +27,7 @@ Recurso de servidor, en Lua y de código abierto, que conecta tu servidor de Fiv
 - **Apelaciones (desde la 1.14.0).** Quien está suspendido ve en la pantalla de conexión un código de un solo uso para apelar en huddlegamers.com/apelar. Lo resuelve otra persona del staff y el resultado llega al juego al momento.
 - **Mapa en directo (desde la 1.6.0).** Si lo enciendes, el staff con permiso ve en Huddle dónde está cada jugador mientras lo mira. Apagado de serie. Ninguna posición se guarda. Desde la 1.7.0, las calles se dibujan con el tráfico del propio juego. Desde la 1.10.0, el servidor puede avisar de lo que pasa en las zonas que elijas.
 - **Recursos del servidor (desde la 1.11.0).** El dueño de la comunidad ve en Huddle los recursos del servidor y puede arrancarlos, pararlos y reiniciarlos. Apagado de serie.
+- **Rendimiento del servidor (desde la 1.15.0).** En Huddle ves si tu servidor va bien, regular o mal, y qué hacer. Solo mide mientras alguien mira y no guarda nada. Apagado de serie.
 - **Actualización automática (desde la 1.9.0).** Las versiones nuevas del recurso se instalan solas, con dos firmas que comprueba tu servidor. Viene encendida y se puede apagar.
 - **Avisos en el chat con Huddle RP.** Los avisos de txAdmin (reinicio programado o cancelado, apagado, sanciones, expulsiones, avisos y anuncios) y las entradas y salidas del servidor, agrupadas cada 2 minutos, salen en los canales que elijas de tu comunidad.
 
@@ -249,6 +251,27 @@ Sin alguna de ellas, Huddle explica cuál falta y no manda ninguna orden. Así, 
 
 **Para actualizar desde la 1.10.0**, no hay que tocar nada si no quieres usarlo.
 
+## Rendimiento del servidor (desde la 1.15.0)
+
+En **Servidor > Salud** ves si tu servidor va bien, regular o mal. Para encenderlo:
+
+1. Activa la verificación en dos pasos en tu cuenta de Huddle.
+2. En **Lista blanca y roles**, marca **Rendimiento del servidor (sonda)**. Solo puede el dueño de la comunidad.
+3. Añade esta línea a `server.cfg`, encima de las de Huddle que ya tienes, y reinicia el servidor:
+
+```cfg
+set huddle_sonda 1
+```
+
+- **Qué mide.** Los tres hilos de FXServer (leyendo `/perf/` en `127.0.0.1`), el tiempo entre ticks, la memoria del proceso y la que queda en la máquina, cuántos vehículos, peatones y objetos hay, el ping sin nombres, cuántos recursos están en marcha y siete ajustes de `server.cfg`: `sv_maxclients`, `sv_enforceGameBuild`, `onesync`, `sv_pureLevel`, `sv_endpointPrivacy`, `sv_scriptHookAllowed` y `sv_filterRequestControl`. Para saber dónde está `/perf/` lee también `netPort`.
+- **Si `/perf/` tiene contraseña**, pon `set huddle_sonda_perf "usuario:contraseña"` con los mismos datos. Se usa solo en la propia máquina y no se manda a Huddle. Al empezar y cada 5 minutos prueba sin contraseña: si `/perf/` contesta, Huddle te avisa de que está abierto. No sigue redirecciones.
+- **Solo trabaja mientras alguien mira.** Para al cerrar u ocultar la pestaña y a los 10 minutos sin tocar nada. Va a trozos de 1 ms como mucho, mide lo que gasta y se frena si pasa de 0,5 ms por tick de media. Si un tick tarda más de 100 ms, para 30 segundos, aunque alguien cierre y vuelva a abrir la pestaña. Hay cosas que FXServer no deja trocear: contar cada tipo de entidad y sacar la lista de recursos. Si una tarda más de 1 ms, espera 5 minutos; si tarda más de 5 ms, no la repite hasta que se vuelva a abrir la pestaña.
+- **La moderación va siempre primero.** La sonda no manda nada mientras haya lotes, sanciones o fichas por enviar, y tiene su propio cupo en Huddle. Cada persona que mira tiene además el suyo.
+- **Si falla, solo se apaga ella.** A los 3 fallos se apaga, lo dice en la consola y en Huddle, y vuelve al reiniciar `huddle`. Lo demás sigue igual.
+- **No ejecuta nada en la consola ni abre ficheros del servidor.** No manda nombres, licencias ni IP. Huddle no guarda las medidas.
+
+Lo ven el dueño y quien tenga el permiso «Ver el rendimiento del servidor», los dos con la verificación en dos pasos. [Qué significa cada dato](https://huddlegamers.com/ayuda/fivem/rendimiento-del-servidor).
+
 ## Ajustes en `server.cfg`
 
 | Convar | Para qué sirve | Valores | De serie | ¿Reiniciar el servidor? |
@@ -266,6 +289,8 @@ Sin alguna de ellas, Huddle explica cuál falta y no manda ninguna orden. Así, 
 | `huddle_reporte` | El comando para reportar, si no quieres `/reporte` y `/report` o los usa otro recurso. | Hasta 3 nombres separados por comas, sin la barra: `avisar,soporte` | (vacía) | Sí |
 | `huddle_consola` | Permite gestionar los recursos del servidor desde Huddle. Además hay que encenderlo en Huddle y dar los permisos. | `1` lo permite; `0`, no | `0` | No, si la escribes también en la consola |
 | `huddle_consola_protegidos` | Los recursos que no se pueden arrancar, parar ni reiniciar desde Huddle. | Nombres separados por comas: `oxmysql,es_extended` | (vacía) | No, si la escribes también en la consola |
+| `huddle_sonda` | Permite ver en Huddle cómo va el servidor. Además hay que encenderlo en Huddle. | `1` lo permite; `0`, no | `0` | No, si la escribes también en la consola |
+| `huddle_sonda_perf` | El usuario y la contraseña de `/perf/`, si se los has puesto. No sale de tu servidor. | `usuario:contraseña`, los mismos de `sv_prometheusBasicAuthUser` y `sv_prometheusBasicAuthPassword` | (vacía) | No, si la escribes también en la consola |
 | `huddle_actualizar` | La actualización automática del recurso. Esta línea manda sobre lo que diga Huddle. | `1` (déjala así) o `0`, que la apaga | `1` | No, si la escribes también en la consola |
 | `huddle_enlace` | La conexión permanente con Huddle. El puesto de staff y el mapa la necesitan. | `auto` (déjala así) o `http`, que la apaga | `auto` | Sí |
 | `huddle_url` | La dirección de Huddle Gamers. No la pongas salvo que te lo pidamos. | Solo direcciones que empiecen por `https://` | `https://huddlegamers.com` | Sí |
@@ -311,6 +336,8 @@ El recurso manda a Huddle la licencia de Rockstar (`license:`) y, si existe, el 
 
 Con los recursos del servidor encendidos, y solo mientras el dueño los mira, manda la lista de recursos (nombre, estado, versión, autor y descripción). No lleva nada de los jugadores y Huddle no la guarda; en el Registro queda solo cada orden.
 
+Con el rendimiento encendido, y solo mientras alguien con permiso lo mira, manda las medidas del servidor (tiempos de los hilos, memoria, número de entidades, de recursos y de jugadores, y el ping en conjunto) y siete ajustes de `server.cfg`. No lleva nombres, licencias ni IP, y Huddle no las guarda.
+
 Desde la 1.9.0, `huddle` dice a Huddle si `huddle_actualizador` está en marcha, y `huddle_actualizador` manda a Huddle la versión puesta y cuándo se puso, la versión de la copia guardada, si la actualización está encendida, cómo fue la última y por qué falló, y los nombres (hasta 20) de los ficheros de `huddle` que hayas cambiado, nunca su contenido. No manda nada de los jugadores. Se borra al desconectar el recurso en Huddle.
 
 ## Problemas frecuentes
@@ -341,6 +368,7 @@ Desde la 1.9.0, `huddle` dice a Huddle si `huddle_actualizador` está en marcha,
 
 ```sh
 lua pruebas/pruebas.lua
+lua pruebas/sonda.lua
 ```
 
 Las pruebas de `enlace.js` (reconexión, `ping` y caída a HTTPS) están en el repositorio de Huddle, con Node.

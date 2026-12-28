@@ -1,6 +1,6 @@
 "use strict";
 
-const VERSION = "1.14.0";
+const VERSION = "1.15.0";
 const ACTUALIZADOR = "huddle_actualizador";
 const ENLACE = Object.freeze({
   pingMs: 30000,
@@ -169,6 +169,16 @@ function crearEnlace(e) {
         return false;
       }
     },
+    enviarSonda(texto) {
+      if (!socket || !abierto || typeof texto !== "string" || texto.length > ENLACE.mensajeMaximo || socket.bufferedAmount > ENLACE.colaMaxima) return false;
+      try {
+        socket.send(texto);
+        return true;
+      } catch (fallo) {
+        e.registrar("sonda", String(fallo));
+        return false;
+      }
+    },
     enviarBinario(base64, maximo = ENLACE.binarioMaximo) {
       if (!socket || !abierto || typeof base64 !== "string" || base64.length > maximo || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return false;
       if (socket.bufferedAmount > ENLACE.colaMaxima) return true;
@@ -217,10 +227,34 @@ function responderVida(entero) {
   });
 }
 
+function medirProceso(proceso, so) {
+  const total = so.totalmem();
+  const limite = typeof proceso.constrainedMemory === "function" ? Number(proceso.constrainedMemory()) : 0;
+  const conLimite = limite > 0 && limite < total;
+  const libre = typeof proceso.availableMemory === "function" ? Number(proceso.availableMemory()) : so.freemem();
+  return [proceso.memoryUsage.rss(), conLimite ? limite : total, Math.min(libre, conLimite ? limite : total), Math.floor(proceso.uptime())];
+}
+
+function responderSonda(propio) {
+  on("huddle:sonda:mide", () => {
+    if (!propio()) return;
+    try {
+      emit("huddle:sonda:medida", ...medirProceso(process, require("os")));
+    } catch (fallo) {
+      emit("huddle:sonda:medida");
+    }
+  });
+}
+
 function arrancar() {
   const recurso = GetCurrentResourceName();
   let entero = false;
+  const propio = () => {
+    const quien = GetInvokingResource();
+    return !quien || quien === recurso;
+  };
   responderVida(() => entero);
+  responderSonda(propio);
   if (GetConvar("huddle_enlace", "auto") === "http") {
     entero = true;
     return;
@@ -230,10 +264,6 @@ function arrancar() {
     emit("huddle:enlace:estado", "sin_ws");
     return;
   }
-  const propio = () => {
-    const quien = GetInvokingResource();
-    return !quien || quien === recurso;
-  };
   const enlace = crearEnlace({
     crear: (url, billete) => new Ws(url, { handshakeTimeout: 10000, maxPayload: ENLACE.mensajeMaximo, perMessageDeflate: false, followRedirects: false, headers: { authorization: `Bearer ${billete}` } }),
     ahora: () => Date.now(),
@@ -255,6 +285,9 @@ function arrancar() {
   on("huddle:enlace:enviar", (texto) => {
     if (propio() && !enlace.enviar(texto)) emit("huddle:enlace:estado", "cerrado", "enviar");
   });
+  on("huddle:enlace:sonda", (texto) => {
+    if (propio()) enlace.enviarSonda(texto);
+  });
   on("huddle:enlace:binario", (base64) => {
     if (propio()) enlace.enviarBinario(base64);
   });
@@ -272,4 +305,4 @@ function arrancar() {
 }
 
 if (typeof GetCurrentResourceName === "function" && typeof on === "function" && typeof emit === "function") arrancar();
-if (typeof module === "object" && module && module.exports) module.exports = { crearEnlace, esperaCon, esperaCierre, esBillete, ENLACE, VERSION };
+if (typeof module === "object" && module && module.exports) module.exports = { crearEnlace, esperaCon, esperaCierre, esBillete, medirProceso, ENLACE, VERSION };

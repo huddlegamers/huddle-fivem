@@ -8,6 +8,7 @@
 - [Every setting (convars)](https://huddlegamers.com/en/help/fivem/convars)
 - [Final check and console messages](https://huddlegamers.com/en/help/fivem/check-and-console)
 - [Server resources: turning them on, protected ones and results](https://huddlegamers.com/en/help/fivem/server-resources)
+- [Server performance: whether it's doing well, and what to do](https://huddlegamers.com/en/help/fivem/server-performance)
 - [Reports from the game](https://huddlegamers.com/en/help/fivem/reports)
 - [Appeals](https://huddlegamers.com/en/help/fivem/appeals)
 - [Automatic updates](https://huddlegamers.com/en/help/fivem/automatic-updates)
@@ -26,6 +27,7 @@ Open-source Lua server resource that connects your FiveM server to your Huddle G
 - **Appeals (from 1.14.0).** Someone who's suspended sees a one-time code on the connection screen to appeal at huddlegamers.com/en/appeal. Another staff member resolves it and the result reaches the game right away.
 - **Live map (from 1.6.0).** If you turn it on, staff with permission see in Huddle where each player is while they're looking. Off by default. No position is stored. From 1.7.0, roads are drawn from the game's own traffic. From 1.10.0, the server can let you know what happens in the zones you choose.
 - **Server resources (from 1.11.0).** The community owner sees the server's resources in Huddle and can start, stop and restart them. Off by default.
+- **Server performance (from 1.15.0).** In Huddle you see whether your server is doing well, so-so or badly, and what to do. It only measures while someone is looking and stores nothing. Off by default.
 - **Automatic updates (from 1.9.0).** New versions of the resource install themselves, with two signatures your server checks. It's on by default and you can turn it off.
 - **Chat notices with Huddle RP.** txAdmin notices (scheduled or cancelled restart, shutdown, bans, kicks, warnings and announcements) and server joins and leaves, grouped every 2 minutes, show up in the channels you pick in your community.
 
@@ -249,6 +251,27 @@ If any of them is missing, Huddle says which one and sends no action. That way, 
 
 **To update from 1.10.0**, there's nothing to change if you don't want to use it.
 
+## Server performance (from 1.15.0)
+
+Under **Server > Health** you see whether your server is doing well, so-so or badly. To turn it on:
+
+1. Turn on two-step verification on your Huddle account.
+2. Under **Allowlist and roles**, tick **Server performance (probe)**. Only the community owner can.
+3. Add this line to `server.cfg`, above the Huddle lines you already have, and restart the server:
+
+```cfg
+set huddle_sonda 1
+```
+
+- **What it measures.** FXServer's three threads (reading `/perf/` on `127.0.0.1`), the time between ticks, the process memory and what the machine has left, how many vehicles, pedestrians and objects there are, ping with no names, how many resources are running and seven `server.cfg` settings: `sv_maxclients`, `sv_enforceGameBuild`, `onesync`, `sv_pureLevel`, `sv_endpointPrivacy`, `sv_scriptHookAllowed` and `sv_filterRequestControl`. To know where `/perf/` is, it also reads `netPort`.
+- **If `/perf/` has a password**, set `set huddle_sonda_perf "user:password"` with the same details. It's only used on the machine itself and isn't sent to Huddle. At the start and every 5 minutes it tries without the password: if `/perf/` answers, Huddle warns you that it's open. It doesn't follow redirects.
+- **It only works while someone is looking.** It stops when the tab is closed or hidden and after 10 minutes without touching anything. It runs in bits of 1 ms at most, measures what it uses and slows down if it goes over 0.5 ms per tick on average. If a tick takes more than 100 ms, it stops for 30 seconds, even if someone closes the tab and opens it again. FXServer doesn't let some things be split: counting each kind of entity and listing the resources. If one takes over 1 ms, it waits 5 minutes; if it takes over 5 ms, it isn't repeated until the tab is opened again.
+- **Moderation always goes first.** The probe sends nothing while there are batches, bans or player records waiting, and it has its own allowance in Huddle. Each person looking has their own too.
+- **If it fails, only the probe turns off.** After 3 errors it turns off, says so in the console and in Huddle, and comes back when `huddle` restarts. Everything else carries on.
+- **It runs nothing in the console and opens no server files.** It sends no names, licences or IP addresses. Huddle doesn't store the readings.
+
+The owner sees it, and anyone with the "View server performance" permission, both with two-step verification. [What each reading means](https://huddlegamers.com/en/help/fivem/server-performance).
+
 ## Settings in `server.cfg`
 
 | Convar | What it's for | Values | Default | Restart the server? |
@@ -266,6 +289,8 @@ If any of them is missing, Huddle says which one and sends no action. That way, 
 | `huddle_reporte` | The command for reporting, if you don't want `/report` and `/reporte` or another resource uses them. | Up to 3 names separated by commas, without the slash: `helpme,support` | (empty) | Yes |
 | `huddle_consola` | Allows managing the server's resources from Huddle. You also have to turn it on in Huddle and give the permissions. | `1` allows it; `0` doesn't | `0` | No, if you also type it in the console |
 | `huddle_consola_protegidos` | The resources that can't be started, stopped or restarted from Huddle. | Names separated by commas: `oxmysql,es_extended` | (empty) | No, if you also type it in the console |
+| `huddle_sonda` | Allows seeing in Huddle how the server is doing. You also have to turn it on in Huddle. | `1` allows it; `0` doesn't | `0` | No, if you also type it in the console |
+| `huddle_sonda_perf` | The user and password of `/perf/`, if you set them. It never leaves your server. | `user:password`, the same as `sv_prometheusBasicAuthUser` and `sv_prometheusBasicAuthPassword` | (empty) | No, if you also type it in the console |
 | `huddle_actualizar` | The resource's automatic updates. This line wins over what Huddle says. | `1` (leave it like this) or `0`, which turns it off | `1` | No, if you also type it in the console |
 | `huddle_enlace` | The live link to Huddle. The staff desk and the map need it. | `auto` (leave it like this) or `http`, which turns it off | `auto` | Yes |
 | `huddle_url` | The Huddle Gamers address. Don't add it unless we ask you to. | Only addresses starting with `https://` | `https://huddlegamers.com` | Yes |
@@ -311,6 +336,8 @@ The resource sends Huddle the Rockstar license (`license:`) and, if present, the
 
 With server resources on, and only while the owner is looking, it sends the list of resources (name, status, version, author and description). It has nothing about players and Huddle doesn't store it; the Log only keeps each action.
 
+With performance on, and only while someone with permission is looking, it sends the server's readings (thread times, memory, how many entities, resources and players there are, and ping as a whole) and seven `server.cfg` settings. It carries no names, licences or IP addresses, and Huddle doesn't store them.
+
 From 1.9.0, `huddle` tells Huddle whether `huddle_actualizador` is running, and `huddle_actualizador` sends Huddle the installed version and when it was installed, the version of the saved copy, whether updates are on, how the last one went and why it failed, and the names (up to 20) of the `huddle` files you changed, never their contents. It sends nothing about players. It's deleted when you disconnect the resource on Huddle.
 
 ## Troubleshooting
@@ -341,6 +368,7 @@ From 1.9.0, `huddle` tells Huddle whether `huddle_actualizador` is running, and 
 
 ```sh
 lua pruebas/pruebas.lua
+lua pruebas/sonda.lua
 ```
 
 The tests for `enlace.js` (reconnection, `ping` and falling back to HTTPS) live in the Huddle repository and run on Node.

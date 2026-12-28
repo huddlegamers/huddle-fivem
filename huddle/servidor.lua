@@ -5,7 +5,7 @@ local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
 local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
-local VERSION = "1.14.0"
+local VERSION = "1.15.0"
 local KVP_STAFF = "huddle:staff"
 local KVP_SAL = "huddle:sal"
 local KVP_AVISO = "huddle:av:"
@@ -1159,6 +1159,27 @@ Huddle.apelaciones.actual = Huddle.apelaciones.nueva({
   end
 })
 
+function Huddle.conSonda(que, ...)
+  local bien, r = pcall(function(...) return Huddle.sonda.actual[que](...) end, ...)
+  return bien and r == true
+end
+
+pcall(function()
+  Huddle.sonda.montar({
+    T = T, recurso = RECURSO,
+    enviar = function(m)
+      if estado.enlace.listo then TriggerEvent("huddle:enlace:sonda", json.encode(m)) end
+    end,
+    libre = function() return not estado.enEnvio and #estado.san.cola == 0 and not estado.staff.enviando and GetGameTimer() >= estado.frenoHasta end,
+    ahorro = function() return estado.enlace.lote > 60000 end,
+    jugadores = function()
+      local r = {}
+      for f in pairs(estado.jugadores) do r[#r + 1] = f end
+      return r
+    end
+  })
+end)
+
 Huddle.reportes.actual = Huddle.reportes.nueva({ comandos = comandosReporte, T = T, recurso = RECURSO, servidor = servidorId, estado = estado, enviar = enviarCrudo, chat = aChat, huellas = huellasJugador, enlazado = function() return estado.enlace.listo end })
 
 local function recibirStaff(m)
@@ -1184,6 +1205,7 @@ local function recibirStaff(m)
     s.ordenes = m.ordenes == true
     s.sanciones = m.sanciones == true
     consola.fijar(m.consola == true)
+    Huddle.conSonda("fijar", m.rendimiento == true)
     if type(m.nombre) == "string" and m.nombre ~= "" then s.nombre = Huddle.staff.nombre(m.nombre) end
     guardarStaff()
     if s.panel and not antes then encolarTodos() end
@@ -1385,7 +1407,7 @@ local function recibirEnlace(texto)
     atenderOrden(m.o)
   elseif m.t == "actualiza" then
     TriggerEvent("huddle:actualizador:mira")
-  elseif not consola.recibir(m) and not Huddle.apelaciones.actual.recibir(m) and not Huddle.reportes.actual.recibir(m) and not Huddle.mapa.recibir(m) then
+  elseif not consola.recibir(m) and not Huddle.apelaciones.actual.recibir(m) and not Huddle.conSonda("recibir", m) and not Huddle.reportes.actual.recibir(m) and not Huddle.mapa.recibir(m) then
     recibirStaff(m)
   end
 end
@@ -1453,6 +1475,7 @@ AddEventHandler("huddle:enlace:estado", delEnlace(function(que)
   elseif que == "cerrado" or que == "sin_ws" then
     estado.enlace.listo = false
     consola.soltar()
+    Huddle.conSonda("soltar")
     Huddle.reportes.actual.caido()
     Huddle.apelaciones.actual.caido()
     estado.staff.mirando = false

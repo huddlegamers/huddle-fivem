@@ -381,8 +381,8 @@ function Arnes.instalar(a)
     for i = 1, select("#", ...) do partes[#partes + 1] = tostring(select(i, ...)) end
     a.impresos[#a.impresos + 1] = table.concat(partes, " ")
   end
-  _G.PerformHttpRequest = function(url, cb, metodo, datos, cabeceras)
-    local p = { url = url, metodo = metodo, cuerpo = datos and Arnes.json.decode(datos) or nil, cabeceras = cabeceras }
+  _G.PerformHttpRequest = function(url, cb, metodo, datos, cabeceras, opciones)
+    local p = { opciones = opciones, url = url, metodo = metodo, cuerpo = datos and Arnes.json.decode(datos) or nil, cabeceras = cabeceras }
     a.peticiones[#a.peticiones + 1] = p
     local codigo, texto, extra, latencia
     if a.real then
