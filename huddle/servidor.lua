@@ -5,7 +5,7 @@ local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
 local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
-local VERSION = "1.15.0"
+local VERSION = "1.16.0"
 local KVP_STAFF = "huddle:staff"
 local KVP_SAL = "huddle:sal"
 local KVP_AVISO = "huddle:av:"
@@ -63,6 +63,7 @@ local base = GetConvar("huddle_url", "https://huddlegamers.com"):gsub("/+$", "")
 local zona = GetConvar("huddle_zona", "Europe/Madrid")
 local siCae = GetConvar("huddle_si_cae", "cerrar")
 local comandosReporte = GetConvar("huddle_reporte", "")
+local comandosAnuncio = GetConvar("huddle_anuncio", "")
 local conEnlace = GetConvar("huddle_enlace", "auto") ~= "http"
 local function testigo()
   local t = GetConvar("huddle_verificacion", "")
@@ -1182,6 +1183,8 @@ end)
 
 Huddle.reportes.actual = Huddle.reportes.nueva({ comandos = comandosReporte, T = T, recurso = RECURSO, servidor = servidorId, estado = estado, enviar = enviarCrudo, chat = aChat, huellas = huellasJugador, enlazado = function() return estado.enlace.listo end })
 
+Huddle.anuncios.actual = Huddle.anuncios.nueva({ comandos = comandosAnuncio, T = T, idioma = idioma, recurso = RECURSO, servidor = servidorId, estado = estado, enviar = enviarCrudo, chat = aChat, enlazado = function() return estado.enlace.listo end })
+
 local function recibirStaff(m)
   local s = estado.staff
   if m.t == "clave" then
@@ -1362,6 +1365,8 @@ local function atenderOrden(o)
     elseif o.tipo == "responder" then
       Huddle.reportes.actual.responder(o, responder)
       return
+    elseif o.tipo == "anunciar" then
+      resultado, detalle = Huddle.anuncios.actual.ejecutar(o)
     elseif ORDENES_STAFF[o.tipo] then
       local f = math.tointeger(o.f)
       local r = f and estado.staff.refs[f]
@@ -1407,7 +1412,7 @@ local function recibirEnlace(texto)
     atenderOrden(m.o)
   elseif m.t == "actualiza" then
     TriggerEvent("huddle:actualizador:mira")
-  elseif not consola.recibir(m) and not Huddle.apelaciones.actual.recibir(m) and not Huddle.conSonda("recibir", m) and not Huddle.reportes.actual.recibir(m) and not Huddle.mapa.recibir(m) then
+  elseif not consola.recibir(m) and not Huddle.apelaciones.actual.recibir(m) and not Huddle.conSonda("recibir", m) and not Huddle.reportes.actual.recibir(m) and not Huddle.anuncios.actual.recibir(m) and not Huddle.mapa.recibir(m) then
     recibirStaff(m)
   end
 end
@@ -1870,6 +1875,7 @@ AddEventHandler("playerDropped", function()
   local f = source
   local j = estado.jugadores[f]
   Huddle.reportes.actual.salir(f)
+  Huddle.anuncios.actual.salir(f)
   estado.jugadores[f] = nil
   estado.staff.refs[f] = nil
   estado.staff.porEnviar[f] = nil
@@ -1928,6 +1934,7 @@ end
 
 AddEventHandler("txAdmin:events:scheduledRestart", deTxAdmin(function(datos)
   local s = math.tointeger(datos.secondsRemaining)
+  Huddle.anuncios.actual.deTxAdmin()
   if s and s >= 0 and s <= 86400 then
     local destino = os.time() + s
     estado.reinicioEn = destino
@@ -1956,6 +1963,7 @@ AddEventHandler("txAdmin:events:serverShuttingDown", deTxAdmin(function(datos)
 end))
 
 AddEventHandler("txAdmin:events:announcement", deTxAdmin(function(datos)
+  Huddle.anuncios.actual.deTxAdmin()
   anotarAviso({ t = "anuncio", autor = recortar(datos.author, LARGO_NOMBRE), texto = recortar(datos.message, LARGO_TEXTO) })
 end))
 
@@ -2183,6 +2191,7 @@ RegisterNetEvent("huddle:listo", function()
   if not f then return end
   reponerDe(f)
   Huddle.reportes.actual.listo(f)
+  Huddle.anuncios.actual.listo(f)
 end)
 
 local function tomarRelevo()
@@ -2234,6 +2243,7 @@ AddEventHandler("onResourceStart", function(nombre)
     Wait(1000)
     avisarOtrasColas()
     Huddle.reportes.actual.revisar()
+    Huddle.anuncios.actual.revisar()
   end)
 end)
 
@@ -2249,6 +2259,7 @@ CreateThread(function()
     mandarGente()
     consola.ronda()
     Huddle.reportes.actual.ronda()
+    Huddle.anuncios.actual.ronda()
     estado.vuelta = GetGameTimer()
     Wait(1000)
   end

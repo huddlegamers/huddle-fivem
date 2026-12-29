@@ -11,6 +11,7 @@
 - [Server performance: whether it's doing well, and what to do](https://huddlegamers.com/en/help/fivem/server-performance)
 - [Reports from the game](https://huddlegamers.com/en/help/fivem/reports)
 - [Appeals](https://huddlegamers.com/en/help/fivem/appeals)
+- [Announcements](https://huddlegamers.com/en/help/fivem/announcements)
 - [Automatic updates](https://huddlegamers.com/en/help/fivem/automatic-updates)
 
 Open-source Lua server resource that connects your FiveM server to your Huddle Gamers community. With it:
@@ -27,6 +28,7 @@ Open-source Lua server resource that connects your FiveM server to your Huddle G
 - **Appeals (from 1.14.0).** Someone who's suspended sees a one-time code on the connection screen to appeal at huddlegamers.com/en/appeal. Another staff member resolves it and the result reaches the game right away.
 - **Live map (from 1.6.0).** If you turn it on, staff with permission see in Huddle where each player is while they're looking. Off by default. No position is stored. From 1.7.0, roads are drawn from the game's own traffic. From 1.10.0, the server can let you know what happens in the zones you choose.
 - **Server resources (from 1.11.0).** The community owner sees the server's resources in Huddle and can start, stop and restart them. Off by default.
+- **Announcements (from 1.16.0).** Staff write an announcement in Huddle and everyone playing sees it, in a banner at the top and in the chat. With `/announce`, they post in a community channel from the game.
 - **Server performance (from 1.15.0).** In Huddle you see whether your server is doing well, so-so or badly, and what to do. It only measures while someone is looking and stores nothing. Off by default.
 - **Automatic updates (from 1.9.0).** New versions of the resource install themselves, with two signatures your server checks. It's on by default and you can turn it off.
 - **Chat notices with Huddle RP.** txAdmin notices (scheduled or cancelled restart, shutdown, bans, kicks, warnings and announcements) and server joins and leaves, grouped every 2 minutes, show up in the channels you pick in your community.
@@ -68,6 +70,7 @@ The `huddle_actualizador` resource installs new versions of `huddle` by itself. 
 - **What it checks before writing:** two signatures, one from whoever builds the version and one from whoever approves it with a fingerprint on their phone. Your server checks them with the keys in `llaves.json`; Huddle doesn't do it for you. Without both, nothing is installed, even if someone broke into Huddle. It also checks that the version is newer, that it hasn't expired and that every file is the signed one.
 - **If it goes wrong:** it saves a copy first. If the new version doesn't start or can't reach Huddle, it goes back to the previous one by itself. The only exception: if the new version works but can't reach Huddle, and the previous one is no longer allowed for security reasons, the new one stays and the next one is installed when it comes out. We let you know on Huddle.
 - **If you changed files in `huddle`:** it doesn't overwrite them. On Huddle you choose **Update and save a copy of my changes**, and the copy stays in `huddle_actualizador/cambiados`.
+- **How many per day:** it stops if 3 versions fail or are undone in 24 hours, or if 10 that work are installed, and carries on by itself once that time has passed. That's from version 1.1.0 of `huddle_actualizador`; earlier ones stopped at 3, whether they worked or not. The helper doesn't update itself: to get the new one, copy `[huddle]` from the zip once.
 - **If Huddle isn't responding:** nothing happens, your server keeps the version it has. If it had just installed a new one, it waits for Huddle to come back before confirming it.
 
 To turn it off, use **Resource and keys > Automatic updates** on Huddle, or on the server itself: leave a single `set huddle_actualizar 0` line in `server.cfg`, before the `exec` line. The server setting overrides the one on Huddle.
@@ -160,6 +163,24 @@ set huddle_mapa_instantanea 1
 While it's on, the server keeps the positions of the last 2 minutes in its memory. They don't leave it if nobody reports. The notice on joining tells players about it.
 
 - **If someone on your staff appears in a report,** Huddle hides who sent it from them, under [the conditions in the guide](https://huddlegamers.com/en/help/fivem/reports#quien).
+
+## Announcements (from 1.16.0)
+
+- **From Huddle to the game.** The **Announce** button in the server window, for those with the **Announce in the server** permission. Up to 180 characters. **Notice**: 8 seconds. **Urgent**: 12 seconds, in red and with a sound. One per minute and 20 per hour on each server.
+- **Who sees it.** Everyone playing, in a banner at the top and in the chat. Anyone loading sees it once they finish, if 2 minutes haven't passed. With the game menu open, the banner waits up to 5 minutes.
+- **With txAdmin.** txAdmin still shows its own announcements; Huddle doesn't repeat them on screen. If txAdmin has just announced something, the Huddle one waits 10 seconds.
+- **The text** shows as written in the chat. The banner drops emoji, which the game's font doesn't have, and swaps `~` and `<`, which the game uses for formatting.
+- **From the game to Huddle.** `/announce` or `/anuncio` and the text: Huddle RP posts it in the channel the owner chooses in **Notices and channels**, always signed with the in-game name. 10 per hour. It works for anyone with the ACE group chosen there or the `huddle.anuncio` permission:
+
+```cfg
+add_ace group.admin huddle.anuncio allow
+```
+
+- **Another resource with the same command.** Huddle doesn't take it over: it uses whichever is free and says so in the console. To choose another name:
+
+```cfg
+set huddle_anuncio "board"
+```
 
 ## Live map (from 1.6.0)
 
@@ -287,6 +308,7 @@ The owner sees it, and anyone with the "View server performance" permission, bot
 | `huddle_mapa_alertas` | Allows zone alerts. Needs `huddle_mapa` set to `1` and turning them on in Huddle. | `1` allows them; `0` doesn't | `0` | No, if you also type it in the console |
 | `huddle_mapa_instantanea` | Allows keeping 2 minutes of movement of whoever was nearby in each report. Needs `huddle_mapa` set to `1` and turning it on in Huddle. | `1` allows it; `0` doesn't | `0` | No, if you also type it in the console |
 | `huddle_reporte` | The command for reporting, if you don't want `/report` and `/reporte` or another resource uses them. | Up to 3 names separated by commas, without the slash: `helpme,support` | (empty) | Yes |
+| `huddle_anuncio` | The command to announce in Huddle from the game, if you don't want `/announce` and `/anuncio` or another resource uses them. | Up to 3 names separated by commas, without the slash: `board,crier` | (empty) | Yes |
 | `huddle_consola` | Allows managing the server's resources from Huddle. You also have to turn it on in Huddle and give the permissions. | `1` allows it; `0` doesn't | `0` | No, if you also type it in the console |
 | `huddle_consola_protegidos` | The resources that can't be started, stopped or restarted from Huddle. | Names separated by commas: `oxmysql,es_extended` | (empty) | No, if you also type it in the console |
 | `huddle_sonda` | Allows seeing in Huddle how the server is doing. You also have to turn it on in Huddle. | `1` allows it; `0` doesn't | `0` | No, if you also type it in the console |
@@ -333,6 +355,8 @@ A server's notices only go to its own community. If you remove Huddle RP in Sett
 ## Data
 
 The resource sends Huddle the Rockstar license (`license:`) and, if present, the Cfx.re identifier (`fivem:`) of whoever connects, plus the list of linked players currently in (their player number and Huddle identifier). With chat notices on, it also sends txAdmin notices as txAdmin gives them (who issued them, the reason and the in-game name of the person affected) and who joins and leaves (only their Huddle identifier, if they have one). Nothing else: no IPs and no in-game chat. Huddle only uses that player list and those joins and leaves for people with a linked account in your community who have already joined that server; for anyone else it returns no name and no roles. To remove groups after a restart, the resource stores on your server (in its `KVP` store) the player number, license, Huddle identifier and groups of whoever is in, and deletes it when nobody is left. The list saved in `cache-lista.json` only holds SHA-256 hashes of licenses, signed by Huddle with a key derived from yours: if anyone edits it, the resource discards it. With the staff desk on, it also sends, for each player who joins, their in-game name and **fingerprints** of their identifiers (license, license 2, Discord, Cfx.re and Steam) and of up to 6 device tokens: the resource computes on your server a SHA-256 of each one mixed with a salt specific to your server that Huddle gives it, and only sends 16 bytes; never the IP or identifiers in clear. With that Huddle keeps a minimum record that's deleted one year after the last visit. While a staff member is looking, it sends the player list (number, name, ping, seconds on this session, the first 8 characters of the license fingerprint and whether they've linked their account), which Huddle doesn't store. With the map on it also sends, while a staff member is looking at it, each player's position, heading, speed, vehicle type and instance, which Huddle doesn't store either, and once an hour the 10-metre cells the game's own traffic went through, which isn't people (see “Traced plan”). With zone alerts on it also sends, only when one goes off, the rule, how many people meet it and the in-game name and number of up to 10, which Huddle keeps for 7 days (8 at most). With each report it sends the text, where its sender was and the name and number of anyone within 30 metres and, with the snapshot on, 2 minutes of movement of anyone who came within 100; Huddle keeps it for 90 days from when it's closed. More in the Huddle Gamers privacy policy, sections 2.18 and 2.19.
+
+With announcements from the game on, each `/announce` sends the text and the number and in-game name of whoever types it, never their Huddle account. The text is posted in the chosen channel with that name and stays in the log. What staff send from Huddle brings nothing back about the players, only how many were shown it.
 
 With server resources on, and only while the owner is looking, it sends the list of resources (name, status, version, author and description). It has nothing about players and Huddle doesn't store it; the Log only keeps each action.
 

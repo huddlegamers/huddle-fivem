@@ -11,6 +11,7 @@
 - [Rendimiento del servidor: si va bien o mal, y qué hacer](https://huddlegamers.com/ayuda/fivem/rendimiento-del-servidor)
 - [Reportes desde el juego](https://huddlegamers.com/ayuda/fivem/reportes)
 - [Apelaciones](https://huddlegamers.com/ayuda/fivem/apelaciones)
+- [Anuncios](https://huddlegamers.com/ayuda/fivem/anuncios)
 - [Actualización automática](https://huddlegamers.com/ayuda/fivem/actualizacion-automatica)
 
 Recurso de servidor, en Lua y de código abierto, que conecta tu servidor de FiveM con tu comunidad de Huddle Gamers. Con él:
@@ -27,6 +28,7 @@ Recurso de servidor, en Lua y de código abierto, que conecta tu servidor de Fiv
 - **Apelaciones (desde la 1.14.0).** Quien está suspendido ve en la pantalla de conexión un código de un solo uso para apelar en huddlegamers.com/apelar. Lo resuelve otra persona del staff y el resultado llega al juego al momento.
 - **Mapa en directo (desde la 1.6.0).** Si lo enciendes, el staff con permiso ve en Huddle dónde está cada jugador mientras lo mira. Apagado de serie. Ninguna posición se guarda. Desde la 1.7.0, las calles se dibujan con el tráfico del propio juego. Desde la 1.10.0, el servidor puede avisar de lo que pasa en las zonas que elijas.
 - **Recursos del servidor (desde la 1.11.0).** El dueño de la comunidad ve en Huddle los recursos del servidor y puede arrancarlos, pararlos y reiniciarlos. Apagado de serie.
+- **Anuncios (desde la 1.16.0).** El staff escribe un anuncio en Huddle y lo ven todos los que están jugando, en una banda arriba y en el chat. Con `/anuncio`, publica en un canal de la comunidad desde el juego.
 - **Rendimiento del servidor (desde la 1.15.0).** En Huddle ves si tu servidor va bien, regular o mal, y qué hacer. Solo mide mientras alguien mira y no guarda nada. Apagado de serie.
 - **Actualización automática (desde la 1.9.0).** Las versiones nuevas del recurso se instalan solas, con dos firmas que comprueba tu servidor. Viene encendida y se puede apagar.
 - **Avisos en el chat con Huddle RP.** Los avisos de txAdmin (reinicio programado o cancelado, apagado, sanciones, expulsiones, avisos y anuncios) y las entradas y salidas del servidor, agrupadas cada 2 minutos, salen en los canales que elijas de tu comunidad.
@@ -68,6 +70,7 @@ El recurso `huddle_actualizador` instala solo las versiones nuevas de `huddle`. 
 - **Qué comprueba antes de escribir:** dos firmas, la de quien construye la versión y la de quien la aprueba con la huella en su móvil. Las comprueba tu servidor con las claves de `llaves.json`, no Huddle: sin las dos no se instala nada, aunque alguien entrase en Huddle. También comprueba que la versión es más nueva, que no ha caducado y que cada fichero es el firmado.
 - **Si sale mal:** guarda antes una copia. Si la versión nueva no arranca o no consigue hablar con Huddle, vuelve sola a la anterior. Solo si la nueva funciona pero no consigue hablar con Huddle, y la anterior ya no se permite por seguridad, se queda la nueva y se pone la siguiente cuando salga. Te avisamos en Huddle.
 - **Si has cambiado ficheros de `huddle`:** no los pisa. En Huddle eliges **Actualizar y guardar una copia de mis cambios**, y la copia queda en `huddle_actualizador/cambiados`.
+- **Cuántas al día:** para si en 24 horas fallan o se deshacen 3 versiones, o si se ponen 10 que van bien, y sigue solo al pasar ese tiempo. Es así desde la versión 1.1.0 de `huddle_actualizador`; las anteriores paraban a las 3, fueran bien o mal. El ayudante no se actualiza a sí mismo: para tener la nueva, copia una vez `[huddle]` del zip.
 - **Si Huddle no responde:** no pasa nada, tu servidor sigue con la versión que tiene. Si acababa de poner una nueva, espera a que Huddle vuelva para darla por buena.
 
 Para apagarla, en Huddle, **Recurso y claves > Actualización automática**, o en el propio servidor: deja en `server.cfg` una sola línea `set huddle_actualizar 0`, antes de la línea `exec`. La del servidor manda sobre la de Huddle.
@@ -160,6 +163,24 @@ set huddle_mapa_instantanea 1
 Mientras esté encendida, el servidor guarda en su memoria las posiciones de los últimos 2 minutos. No salen de ahí si nadie reporta. El aviso al entrar se lo dice a los jugadores.
 
 - **Si alguien de tu staff sale en un reporte,** Huddle le oculta quién lo envió, con [las condiciones de la guía](https://huddlegamers.com/ayuda/fivem/reportes#quien).
+
+## Anuncios (desde la 1.16.0)
+
+- **De Huddle al juego.** Botón **Anunciar** en la ventana del servidor, para quien tenga el permiso **Anunciar en el servidor**. Hasta 180 caracteres. **Aviso**: 8 segundos. **Urgente**: 12 segundos, en rojo y con sonido. Uno por minuto y 20 por hora en cada servidor.
+- **Quién lo ve.** Todos los que están jugando, en una banda arriba y en el chat. Quien está cargando lo ve al terminar, si no han pasado 2 minutos. Con el menú del juego abierto, la banda espera hasta 5 minutos.
+- **Con txAdmin.** Sus anuncios los sigue enseñando txAdmin; Huddle no los repite en pantalla. Si txAdmin acaba de anunciar algo, el de Huddle espera 10 segundos.
+- **El texto** sale tal cual en el chat. En la banda se quitan los emojis, que la letra del juego no tiene, y se cambian `~` y `<`, que el juego usa para dar formato.
+- **Del juego a Huddle.** `/anuncio` o `/announce` y el texto: lo publica Huddle RP en el canal que elija el dueño en **Avisos y canales**, siempre firmado con el nombre del juego. 10 por hora. Lo usa quien tenga el grupo ACE elegido allí o el permiso `huddle.anuncio`:
+
+```cfg
+add_ace group.admin huddle.anuncio allow
+```
+
+- **Otro recurso con el mismo comando.** Huddle no se lo quita: usa el que quede libre y lo dice en la consola. Para elegir otro nombre:
+
+```cfg
+set huddle_anuncio "tablon"
+```
 
 ## Mapa en directo (desde la 1.6.0)
 
@@ -287,6 +308,7 @@ Lo ven el dueño y quien tenga el permiso «Ver el rendimiento del servidor», l
 | `huddle_mapa_alertas` | Permite las alertas de zona. Necesita `huddle_mapa` en `1` y encenderlas en Huddle. | `1` las permite; `0`, no | `0` | No, si la escribes también en la consola |
 | `huddle_mapa_instantanea` | Permite guardar en cada reporte 2 minutos de movimiento de quien estaba cerca. Necesita `huddle_mapa` en `1` y encenderlo en Huddle. | `1` lo permite; `0`, no | `0` | No, si la escribes también en la consola |
 | `huddle_reporte` | El comando para reportar, si no quieres `/reporte` y `/report` o los usa otro recurso. | Hasta 3 nombres separados por comas, sin la barra: `avisar,soporte` | (vacía) | Sí |
+| `huddle_anuncio` | El comando para anunciar en Huddle desde el juego, si no quieres `/anuncio` y `/announce` o los usa otro recurso. | Hasta 3 nombres separados por comas, sin la barra: `tablon,pregon` | (vacía) | Sí |
 | `huddle_consola` | Permite gestionar los recursos del servidor desde Huddle. Además hay que encenderlo en Huddle y dar los permisos. | `1` lo permite; `0`, no | `0` | No, si la escribes también en la consola |
 | `huddle_consola_protegidos` | Los recursos que no se pueden arrancar, parar ni reiniciar desde Huddle. | Nombres separados por comas: `oxmysql,es_extended` | (vacía) | No, si la escribes también en la consola |
 | `huddle_sonda` | Permite ver en Huddle cómo va el servidor. Además hay que encenderlo en Huddle. | `1` lo permite; `0`, no | `0` | No, si la escribes también en la consola |
@@ -333,6 +355,8 @@ Lo de un servidor solo sale en su comunidad. Si quitas Huddle RP en Ajustes > Ay
 ## Datos
 
 El recurso manda a Huddle la licencia de Rockstar (`license:`) y, si existe, el identificador de Cfx.re (`fivem:`) de quien conecta, y la lista de jugadores vinculados que están dentro (su número de jugador y su identificador de Huddle). Con los avisos en el chat encendidos manda además los avisos de txAdmin tal como los da txAdmin (quién los pone, el motivo y el nombre en el juego de la persona afectada) y quién entra y sale (solo su identificador de Huddle, si lo tiene). Nada más: ni IP, ni chat del juego. Huddle solo usa esa lista de jugadores y esas entradas y salidas para quien tiene la cuenta vinculada en tu comunidad y ya ha entrado en ese servidor; de los demás no da nombre ni roles. Para quitar los grupos tras un reinicio, el recurso guarda en tu servidor (en su almacén `KVP`) el número de jugador, la licencia, el identificador de Huddle y los grupos de quien está dentro, y lo borra cuando no queda nadie. La lista guardada en `cache-lista.json` solo tiene huellas SHA-256 de las licencias, firmadas por Huddle con una clave que sale de la tuya: si alguien la toca, el recurso la descarta. Con el puesto de staff encendido manda además, de cada jugador que entra, su nombre en el juego y **huellas** de sus identificadores (licencia, licencia 2, Discord, Cfx.re y Steam) y de hasta 6 tokens de su equipo: el recurso calcula en tu servidor un SHA-256 de cada uno mezclado con una sal propia de tu servidor que le da Huddle, y solo manda 16 bytes; nunca la IP ni los identificadores en claro. Con eso Huddle guarda una ficha mínima que se borra un año después de la última visita. Mientras alguien del staff mira, manda la lista de jugadores (número, nombre, ping, segundos de esta sesión, los 8 primeros caracteres de la huella de la licencia y si tiene la cuenta vinculada), que Huddle no guarda. Con el mapa encendido manda además, mientras alguien del staff lo mira, la posición, el rumbo, la velocidad, el tipo de vehículo y la instancia de cada jugador, que Huddle tampoco guarda, y una vez por hora las celdas de 10 metros por las que pasó el tráfico del juego, que no son personas (ver «Plano trazado»). Con las alertas de zona encendidas manda además, solo cuando salta una, la regla, cuántas personas la cumplen y el nombre en el juego y el número de hasta 10, que Huddle guarda 7 días (8 como mucho). Con cada reporte manda el texto, dónde estaba quien lo envía y el nombre y el número de quien había a menos de 30 metros y, con la instantánea encendida, 2 minutos de movimiento de quien estuvo a menos de 100; Huddle lo guarda 90 días desde que se cierra. Más detalles en la política de privacidad de Huddle Gamers, apartados 2.18 y 2.19.
+
+Con los anuncios desde el juego encendidos, cada `/anuncio` manda el texto y el número y el nombre en el juego de quien lo escribe, nunca su cuenta de Huddle. El texto se publica en el canal elegido con ese nombre y queda en el registro. Lo que el staff envía desde Huddle no trae de vuelta nada de los jugadores, solo a cuántos se les ha enseñado.
 
 Con los recursos del servidor encendidos, y solo mientras el dueño los mira, manda la lista de recursos (nombre, estado, versión, autor y descripción). No lleva nada de los jugadores y Huddle no la guarda; en el Registro queda solo cada orden.
 

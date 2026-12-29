@@ -26,18 +26,26 @@ local VISTAS_MS = 90000000
 
 M.CADA_MS = 2000
 
-function M.nombres(valor)
-  if type(valor) ~= "string" or valor:match("^%s*$") then return DE_SERIE, true end
+function M.nombres(valor, serie)
+  serie = serie or DE_SERIE
+  if type(valor) ~= "string" or valor:match("^%s*$") then return serie, true end
   local r, vistos = {}, {}
   for trozo in valor:gmatch("[^%s,]+") do
     local n = trozo:lower():gsub("^/", "")
-    if not n:match("^[a-z0-9_]+$") or #n < 2 or #n > 24 or #r >= COMANDOS_MAXIMOS then return DE_SERIE, false end
+    if not n:match("^[a-z0-9_]+$") or #n < 2 or #n > 24 or #r >= COMANDOS_MAXIMOS then return serie, false end
     if not vistos[n] then
       vistos[n] = true
       r[#r + 1] = n
     end
   end
   return r, #r > 0
+end
+
+function M.deOtro(nombre, recurso)
+  for _, c in ipairs(GetRegisteredCommands() or {}) do
+    if type(c) == "table" and type(c.name) == "string" and c.name:lower() == nombre and c.resource ~= recurso then return tostring(c.resource or "?") end
+  end
+  return nil
 end
 
 function M.sobre(texto, dentro, cerca)
@@ -230,13 +238,6 @@ function M.nueva(dep)
     dep.enviar(m)
   end
 
-  local function deOtro(nombre)
-    for _, c in ipairs(GetRegisteredCommands() or {}) do
-      if type(c) == "table" and type(c.name) == "string" and c.name:lower() == nombre and c.resource ~= dep.recurso then return tostring(c.resource or "?") end
-    end
-    return nil
-  end
-
   local function lugarDe(f)
     if GetConvar("onesync", "off") == "off" then return nil end
     local ped = GetPlayerPed(tostring(f))
@@ -328,7 +329,7 @@ function M.nueva(dep)
       local pedidos, bien = M.nombres(dep.comandos)
       if not bien then print(T("rep_nombre_malo")) end
       for _, n in ipairs(pedidos) do
-        local otro = deOtro(n)
+        local otro = M.deOtro(n, dep.recurso)
         if otro then
           r.choques[#r.choques + 1] = { n = n, r = otro }
           print(T("rep_choque", { comando = n, nombre = otro }))
@@ -532,7 +533,7 @@ function M.nueva(dep)
   function r.revisar()
     if not r.registrado then return end
     for _, n in ipairs(r.nombres) do
-      local otro = deOtro(n)
+      local otro = M.deOtro(n, dep.recurso)
       local ya = false
       for _, c in ipairs(r.choques) do ya = ya or c.n == n end
       if otro and not ya and #r.choques < COMANDOS_MAXIMOS then

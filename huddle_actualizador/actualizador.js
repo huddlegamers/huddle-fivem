@@ -21,7 +21,8 @@ const TIEMPOS = Object.freeze({
   pasoMs: 1000,
   diaMs: 86400000
 });
-const INTENTOS_DIA = 3;
+const FALLIDAS_DIA = 3;
+const PUESTAS_DIA = 10;
 const CORTES_MAXIMOS = 4;
 const CIERRE_SERVIDOR = 7;
 const CAMBIADOS_MAXIMOS = 20;
@@ -104,7 +105,7 @@ const RAZONES = {
   sin_escritura: ["el servidor no deja escribir en la carpeta huddle o no queda disco", "the server can't write to the huddle folder or the disk is full"],
   sin_refresco: ["falta add_ace resource.huddle_actualizador command.refresh allow", "add_ace resource.huddle_actualizador command.refresh allow is missing"],
   sin_copia: ["no hay copia de la versión anterior a la que volver", "there's no copy of the previous version to go back to"],
-  tope: ["ya se han hecho 3 intentos en 24 horas", "there have already been 3 attempts in 24 hours"],
+  tope: ["en 24 horas han fallado 3 actualizaciones o se han puesto 10", "in 24 hours, 3 updates have failed or 10 have been installed"],
   descarga: ["no se ha podido descargar", "it couldn't be downloaded"],
   tamano: ["un fichero pasa del tamaño permitido", "a file is over the allowed size"],
   firma_construccion: ["la firma de construcción no es buena", "the build signature isn't valid"],
@@ -260,7 +261,7 @@ function crearActualizador(e, k) {
 
   function leerEstado() {
     const datos = leer(e.raiz, "estado.json", 262144);
-    if (!datos) return { v: 1, vista: 0, suelo: 0, descartada: null, reintento: 0, pausa: { n: 0, activa: false, firmada: 0 }, intentos: [], retiradas: [], callada: null, usadas: [], ...EN_REPOSO, informe: null };
+    if (!datos) return { v: 1, vista: 0, suelo: 0, descartada: null, reintento: 0, pausa: { n: 0, activa: false, firmada: 0 }, intentos: [], buenas: [], retiradas: [], callada: null, usadas: [], ...EN_REPOSO, informe: null };
     const v = k.leerJson(datos, 262144);
     const numero = (x) => Number.isSafeInteger(x) && x >= 0;
     if (!k.esObjeto(v) || v.v !== 1 || !FASES.includes(v.fase) || !numero(v.vista) || !numero(v.suelo) || !numero(v.reintento) || !numero(v.arranques)) return null;
@@ -270,13 +271,32 @@ function crearActualizador(e, k) {
     if (!Array.isArray(retiradas) || retiradas.length > RETIRADAS_MAXIMAS || !retiradas.every(k.esSerie)) return null;
     const recordadas = k.leerUsadas(v.usadas);
     if (!recordadas) return null;
-    const { cortes = 0, parada = false, pega = null } = v;
+    const { cortes = 0, parada = false, pega = null, buenas = [] } = v;
+    if (!Array.isArray(buenas)) return null;
     if (!numero(cortes) || typeof parada !== "boolean" || (pega !== null && pega !== "sin_contacto")) return null;
     const callada = v.callada === undefined ? calladaDe(v.informe) : v.callada;
     if (callada !== null && !k.esSerie(callada)) return null;
     const nueva = k.esObjeto(v.nueva) ? k.leerPuesta(Buffer.from(JSON.stringify(v.nueva))) : null;
     if (!nueva && !["reposo", "descargada", "copiada"].includes(v.fase)) return null;
-    return { ...v, nueva, retiradas, callada, usadas: recordadas, cortes, parada, pega };
+    return { ...v, nueva, buenas, retiradas, callada, usadas: recordadas, cortes, parada, pega };
+  }
+
+  function delDia(marcas) {
+    const ahora = e.ahora();
+    return marcas.filter((x) => Number.isSafeInteger(x) && x > ahora - TIEMPOS.diaMs && x <= ahora);
+  }
+
+  function topeDelDia() {
+    const fallidas = delDia(estado.intentos).length;
+    return fallidas >= FALLIDAS_DIA || fallidas + delDia(estado.buenas).length >= PUESTAS_DIA;
+  }
+
+  function conIntento() {
+    return [...delDia(estado.intentos), e.ahora()];
+  }
+
+  function sinIntento() {
+    return delDia(estado.intentos.slice(0, -1));
   }
 
   function destino() {
@@ -560,7 +580,8 @@ function crearActualizador(e, k) {
     ordenarCopias();
     if (pega) fijar("detenida", pega, nueva.serie);
     else fijar("al_dia", null, null);
-    guardar({ ...EN_REPOSO, descartada: null, suelo: Math.max(estado.suelo, nueva.suelo), callada: pega ? nueva.serie : null, informe });
+    const cuenta = pega ? {} : { intentos: sinIntento(), buenas: [...delDia(estado.buenas), e.ahora()] };
+    guardar({ ...EN_REPOSO, ...cuenta, descartada: null, suelo: Math.max(estado.suelo, nueva.suelo), callada: pega ? nueva.serie : null, informe });
     e.decir(t(pega ? "sin_contacto_suelo" : "puesta", { v: nueva.version, a: anterior }));
     return undefined;
   }
@@ -614,7 +635,7 @@ function crearActualizador(e, k) {
 
   async function recoger(motivo) {
     const { nueva } = estado;
-    apuntar({ fase: "deshaciendo", motivo, origen: PREVIA });
+    apuntar({ ...(estado.fase === "al_reiniciar" ? { intentos: sinIntento() } : {}), fase: "deshaciendo", motivo, origen: PREVIA });
     await salirDeHuddle();
     try {
       restaurar(PREVIA, nueva);
@@ -796,14 +817,14 @@ function crearActualizador(e, k) {
     const rutas = [...ficheros.keys()];
     let copia;
     try {
-      const hace = e.ahora() - TIEMPOS.diaMs;
-      guardar({ fase: "descargada", intentos: [...estado.intentos.filter((x) => x > hace && x <= e.ahora()), e.ahora()] });
+      guardar({ fase: "descargada", intentos: conIntento() });
       copia = copiar([...puesta.ficheros.map((f) => f.ruta), ...repaso.ajenos]);
       guardarPropio(PREVIA, { formato: 1, puesta, ficheros: copia.map(([ruta, texto]) => [ruta, texto, k.sha256(Buffer.from(texto, "base64")).toString("hex")]) });
       const leida = leerCopia(PREVIA);
       if (!leida || leida.ficheros.size !== copia.length) throw errorCon("sin_escritura");
       guardar({ fase: "copiada", nueva });
       for (const [ruta, datos] of ficheros) escribirNuevo(destino(), ruta, datos);
+      guardar({ intentos: sinIntento() });
     } catch (fallo) {
       abandonar(rutas);
       return detener(fallo.motivo || "sin_escritura", serie);
@@ -826,6 +847,7 @@ function crearActualizador(e, k) {
     }
     let intacto = false;
     try {
+      guardar({ intentos: conIntento() });
       if (!nuevosIntactos(ficheros)) throw errorCon("escritura");
       intacto = igualQueCopia(copia, repaso);
       if (intacto && tocados.length > 0) guardarCambiados(tocados);
@@ -834,6 +856,7 @@ function crearActualizador(e, k) {
       return detener(fallo.motivo || "sin_escritura", serie);
     }
     if (!intacto) {
+      apuntar({ intentos: sinIntento() });
       abandonar(rutas);
       return detener("cambiados", serie, tocados);
     }
@@ -875,7 +898,7 @@ function crearActualizador(e, k) {
     const { cambiados } = repasar(puesta.ficheros);
     if (cambiados.length > 0) guardarCambiados(cambiados);
     await preparar(momento.cerrar);
-    guardar({ fase: "deshaciendo", motivo: "retirada", origen: COPIA, nueva: { ...puesta } });
+    guardar({ fase: "deshaciendo", motivo: "retirada", origen: COPIA, nueva: { ...puesta }, intentos: conIntento(), buenas: delDia(estado.buenas).slice(0, -1) });
     e.decir(t("retirada", { v: puesta.version, a: copia.puesta.version }));
     return volver("retirada", COPIA);
   }
@@ -981,7 +1004,7 @@ function crearActualizador(e, k) {
     const pisa = r.pisar === serie && informe.motivo === "cambiados" && informe.objetivo === serie;
     if (!otraVez && !pisa && intento.serie === serie && ahora - intento.en < (empujon ? TIEMPOS.repetirAvisadoMs : TIEMPOS.repetirMs)) return;
     intento = { serie, en: ahora };
-    if (estado.intentos.filter((x) => x > ahora - TIEMPOS.diaMs && x <= ahora).length >= INTENTOS_DIA) {
+    if (topeDelDia()) {
       if (informe.motivo !== "tope" || informe.objetivo !== serie) empezar(async () => detener("tope", serie));
       return;
     }

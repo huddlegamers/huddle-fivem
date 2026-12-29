@@ -371,6 +371,7 @@ function Arnes.instalar(a)
   end
   _G.LoadResourceFile = function(_, nombre) return a.ficheros[nombre] end
   _G.SaveResourceFile = function(_, nombre, datos) a.ficheros[nombre] = datos return true end
+  _G.IsPlayerAceAllowed = function(f, ace) return a.aceJugador ~= nil and a.aceJugador[tostring(f)] == ace end
   _G.IsPrincipalAceAllowed = function(_, ace) return not a.sinAce and not (a.faltanAces and a.faltanAces[ace]) end
   _G.ExecuteCommand = function(orden)
     a.ordenes[#a.ordenes + 1] = orden
