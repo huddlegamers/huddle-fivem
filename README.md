@@ -29,7 +29,7 @@ Recurso de servidor, en Lua y de código abierto, que conecta tu servidor de Fiv
 - **Mapa en directo (desde la 1.6.0).** Si lo enciendes, el staff con permiso ve en Huddle dónde está cada jugador mientras lo mira. Apagado de serie. Ninguna posición se guarda. Desde la 1.7.0, las calles se dibujan con el tráfico del propio juego. Desde la 1.10.0, el servidor puede avisar de lo que pasa en las zonas que elijas.
 - **Recursos del servidor (desde la 1.11.0).** El dueño de la comunidad ve en Huddle los recursos del servidor y puede arrancarlos, pararlos y reiniciarlos. Apagado de serie.
 - **Anuncios (desde la 1.16.0).** El staff escribe un anuncio en Huddle y lo ven todos los que están jugando, en una banda arriba y en el chat. Con `/anuncio`, publica en un canal de la comunidad desde el juego.
-- **Rendimiento del servidor (desde la 1.15.0).** En Huddle ves si tu servidor va bien, regular o mal, y qué hacer. Solo mide mientras alguien mira y no guarda nada. Apagado de serie.
+- **Rendimiento del servidor (desde la 1.15.0).** En Huddle ves si tu servidor va bien, regular o mal, y qué hacer. Desde la 1.17.0, también los atascos, los errores, qué recurso gasta más y un historial de un año. Apagado de serie.
 - **Actualización automática (desde la 1.9.0).** Las versiones nuevas del recurso se instalan solas, con dos firmas que comprueba tu servidor. Viene encendida y se puede apagar.
 - **Avisos en el chat con Huddle RP.** Los avisos de txAdmin (reinicio programado o cancelado, apagado, sanciones, expulsiones, avisos y anuncios) y las entradas y salidas del servidor, agrupadas cada 2 minutos, salen en los canales que elijas de tu comunidad.
 
@@ -286,10 +286,29 @@ set huddle_sonda 1
 
 - **Qué mide.** Los tres hilos de FXServer (leyendo `/perf/` en `127.0.0.1`), el tiempo entre ticks, la memoria del proceso y la que queda en la máquina, cuántos vehículos, peatones y objetos hay, el ping sin nombres, cuántos recursos están en marcha y siete ajustes de `server.cfg`: `sv_maxclients`, `sv_enforceGameBuild`, `onesync`, `sv_pureLevel`, `sv_endpointPrivacy`, `sv_scriptHookAllowed` y `sv_filterRequestControl`. Para saber dónde está `/perf/` lee también `netPort`.
 - **Si `/perf/` tiene contraseña**, pon `set huddle_sonda_perf "usuario:contraseña"` con los mismos datos. Se usa solo en la propia máquina y no se manda a Huddle. Al empezar y cada 5 minutos prueba sin contraseña: si `/perf/` contesta, Huddle te avisa de que está abierto. No sigue redirecciones.
-- **Solo trabaja mientras alguien mira.** Para al cerrar u ocultar la pestaña y a los 10 minutos sin tocar nada. Va a trozos de 1 ms como mucho, mide lo que gasta y se frena si pasa de 0,5 ms por tick de media. Si un tick tarda más de 100 ms, para 30 segundos, aunque alguien cierre y vuelva a abrir la pestaña. Hay cosas que FXServer no deja trocear: contar cada tipo de entidad y sacar la lista de recursos. Si una tarda más de 1 ms, espera 5 minutos; si tarda más de 5 ms, no la repite hasta que se vuelva a abrir la pestaña.
+- **La salud solo se mide mientras alguien mira.** Para al cerrar u ocultar la pestaña y a los 10 minutos sin tocar nada. Va a trozos de 1 ms como mucho, mide lo que gasta y se frena si pasa de 0,5 ms por tick de media. Si un tick tarda más de 100 ms, para 30 segundos, aunque alguien cierre y vuelva a abrir la pestaña. Hay cosas que FXServer no deja trocear: contar cada tipo de entidad y sacar la lista de recursos. Si una tarda más de 1 ms, espera 5 minutos; si tarda más de 5 ms, no la repite hasta que se vuelva a abrir la pestaña.
 - **La moderación va siempre primero.** La sonda no manda nada mientras haya lotes, sanciones o fichas por enviar, y tiene su propio cupo en Huddle. Cada persona que mira tiene además el suyo.
 - **Si falla, solo se apaga ella.** A los 3 fallos se apaga, lo dice en la consola y en Huddle, y vuelve al reiniciar `huddle`. Lo demás sigue igual.
-- **No ejecuta nada en la consola ni abre ficheros del servidor.** No manda nombres, licencias ni IP. Huddle no guarda las medidas.
+- **No ejecuta nada en la consola ni abre ficheros del servidor**, salvo si enciendes «Medir» o el registro de txAdmin, que van abajo. En las medidas no van nombres, licencias ni IP. De los errores se quitan los que reconoce. Huddle no guarda las medidas de «Salud».
+
+### Atascos, errores, historial y medir (desde la 1.17.0)
+
+- **Atascos.** Cuando el servidor se queda parado más de 150 ms, apunta la hora, cuánto duró y qué pasó en los 30 segundos de antes: recursos que arrancaron o se pararon, cuánta gente entró o salió y errores. Lo manda agrupado: cada minuto si alguien mira y, si no, cada 15 minutos. Huddle lo guarda 7 días.
+- **Errores.** Los de la base de datos los avisa oxmysql con su evento `oxmysql:error`. Los de los scripts están en el registro de txAdmin. Para leerlo, añade `set huddle_sonda_registro "auto"`, o la ruta completa de tu `fxserver.log`. **Las versiones de FXServer de 2026 no dejan que un recurso lea ficheros fuera de su carpeta.** Si la tuya es una de ellas, Huddle lo dice y no lo vuelve a intentar. Antes de salir de tu servidor se quitan las IP, los identificadores, los correos, los enlaces, las contraseñas y las rutas de usuario que el recurso reconoce. Alguno puede escaparse, y el nombre de una persona escrito dentro de un error también. Huddle los guarda 7 días, y el dueño puede borrarlos antes.
+- **Historial.** Lo enciende el dueño en **Servidor > Historial**. Cada 15 minutos resume los hilos, la memoria, los jugadores y las entidades, y manda un mensaje por hora. Si Huddle no contesta, guarda hasta un día y lo manda al volver. También apunta los reinicios y qué recursos cambian de versión. Huddle guarda 90 días por horas y 1 año por días. No lleva nombres.
+- **Medir.** Dice qué recurso gasta más tiempo, con el medidor de FXServer. Lo pide el dueño, con la verificación en dos pasos, como mucho una vez cada 10 minutos. Necesita estas dos líneas:
+
+```cfg
+set huddle_sonda_medir 1
+add_ace resource.huddle command.profiler allow
+```
+
+  Con ellas, `huddle` ejecuta `profiler record`, `profiler resource`, `profiler record stop` y `profiler save`, y nada más. El resultado se escribe en su propia carpeta, se resume allí mismo y se borra. A Huddle solo va el resumen, y lo guarda 30 días. En FiveM Enhanced el resultado puede quedar en otra carpeta; si no se puede leer, Huddle lo dice.
+
+- **Medir las funciones de un recurso.** Con las mismas dos líneas, el dueño puede pedir 10 segundos con las funciones de un recurso en Lua: `profiler resource <recurso>`. El nombre tiene que ser el de un recurso en marcha; cualquier otro texto se rechaza.
+- **Medición diaria.** El dueño elige una franja y 10 o 25 segundos. Mide como mucho una vez al día, y se la salta si hay más de la mitad de las plazas ocupadas o si el servidor se atasca.
+- **Alertas.** Las enciende el dueño, una a una, en **Servidor > Alertas**. Las mira el recurso con lo que ya mide, sin conexiones nuevas. Avisa una vez al empezar y otra al pasarse, con 15 minutos de calma entre medias. Huddle publica 20 al día como mucho. No llevan nombres.
+- **Salida a Prometheus.** Con `set huddle_sonda_metricas 1` y un testigo creado en Huddle, el servidor enseña sus medidas en `/huddle/metricas`, en el puerto del juego. El testigo va en la cabecera `Authorization: Bearer`, nunca en la dirección. El recurso solo conoce su huella. Sin la línea o sin testigo creado contesta 404; con uno malo, 401. Admite 5 lecturas por segundo, y quien prueba testigos malos no gasta las del bueno. Al anularlo en Huddle, el servidor deja de aceptarlo en cuanto conecta con Huddle. Si la comunidad cambia de dueño, se anula solo. Va sin cifrar: léelo desde la misma máquina o por una red tuya. A Huddle no le llega nada de esto.
 
 Lo ven el dueño y quien tenga el permiso «Ver el rendimiento del servidor», los dos con la verificación en dos pasos. [Qué significa cada dato](https://huddlegamers.com/ayuda/fivem/rendimiento-del-servidor).
 
@@ -313,6 +332,9 @@ Lo ven el dueño y quien tenga el permiso «Ver el rendimiento del servidor», l
 | `huddle_consola_protegidos` | Los recursos que no se pueden arrancar, parar ni reiniciar desde Huddle. | Nombres separados por comas: `oxmysql,es_extended` | (vacía) | No, si la escribes también en la consola |
 | `huddle_sonda` | Permite ver en Huddle cómo va el servidor. Además hay que encenderlo en Huddle. | `1` lo permite; `0`, no | `0` | No, si la escribes también en la consola |
 | `huddle_sonda_perf` | El usuario y la contraseña de `/perf/`, si se los has puesto. No sale de tu servidor. | `usuario:contraseña`, los mismos de `sv_prometheusBasicAuthUser` y `sv_prometheusBasicAuthPassword` | (vacía) | No, si la escribes también en la consola |
+| `huddle_sonda_medir` | Deja que el dueño mida desde Huddle qué recurso gasta más tiempo. | `1` lo permite; `0`, no. Necesita también `add_ace resource.huddle command.profiler allow` | `0` | No, si la escribes también en la consola |
+| `huddle_sonda_registro` | Dónde está el registro de txAdmin, para ver en Huddle los errores de los scripts. | `auto` lo busca; o la ruta completa de `fxserver.log` | (vacía) | No, si la escribes también en la consola |
+| `huddle_sonda_metricas` | Enseña las medidas del servidor a tu propio Prometheus o Grafana. Además hay que crear un testigo en Huddle. | `1` lo permite; `0`, no | `0` | No, si la escribes también en la consola |
 | `huddle_actualizar` | La actualización automática del recurso. Esta línea manda sobre lo que diga Huddle. | `1` (déjala así) o `0`, que la apaga | `1` | No, si la escribes también en la consola |
 | `huddle_enlace` | La conexión permanente con Huddle. El puesto de staff y el mapa la necesitan. | `auto` (déjala así) o `http`, que la apaga | `auto` | Sí |
 | `huddle_url` | La dirección de Huddle Gamers. No la pongas salvo que te lo pidamos. | Solo direcciones que empiecen por `https://` | `https://huddlegamers.com` | Sí |
@@ -360,7 +382,7 @@ Con los anuncios desde el juego encendidos, cada `/anuncio` manda el texto y el 
 
 Con los recursos del servidor encendidos, y solo mientras el dueño los mira, manda la lista de recursos (nombre, estado, versión, autor y descripción). No lleva nada de los jugadores y Huddle no la guarda; en el Registro queda solo cada orden.
 
-Con el rendimiento encendido, y solo mientras alguien con permiso lo mira, manda las medidas del servidor (tiempos de los hilos, memoria, número de entidades, de recursos y de jugadores, y el ping en conjunto) y siete ajustes de `server.cfg`. No lleva nombres, licencias ni IP, y Huddle no las guarda.
+Con el rendimiento encendido, y mientras alguien con permiso lo mira, manda las medidas del servidor (tiempos de los hilos, memoria, número de entidades, de recursos y de jugadores, y el ping en conjunto) y siete ajustes de `server.cfg`. No lleva nombres, licencias ni IP, y Huddle no las guarda. Aunque nadie mire, manda los atascos y los errores, sin los datos que reconoce, y Huddle los guarda 7 días. Si enciendes el historial, manda además un resumen por hora sin nombres.
 
 Desde la 1.9.0, `huddle` dice a Huddle si `huddle_actualizador` está en marcha, y `huddle_actualizador` manda a Huddle la versión puesta y cuándo se puso, la versión de la copia guardada, si la actualización está encendida, cómo fue la última y por qué falló, y los nombres (hasta 20) de los ficheros de `huddle` que hayas cambiado, nunca su contenido. No manda nada de los jugadores. Se borra al desconectar el recurso en Huddle.
 

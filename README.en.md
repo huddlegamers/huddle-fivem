@@ -29,7 +29,7 @@ Open-source Lua server resource that connects your FiveM server to your Huddle G
 - **Live map (from 1.6.0).** If you turn it on, staff with permission see in Huddle where each player is while they're looking. Off by default. No position is stored. From 1.7.0, roads are drawn from the game's own traffic. From 1.10.0, the server can let you know what happens in the zones you choose.
 - **Server resources (from 1.11.0).** The community owner sees the server's resources in Huddle and can start, stop and restart them. Off by default.
 - **Announcements (from 1.16.0).** Staff write an announcement in Huddle and everyone playing sees it, in a banner at the top and in the chat. With `/announce`, they post in a community channel from the game.
-- **Server performance (from 1.15.0).** In Huddle you see whether your server is doing well, so-so or badly, and what to do. It only measures while someone is looking and stores nothing. Off by default.
+- **Server performance (from 1.15.0).** In Huddle you see whether your server is doing well, so-so or badly, and what to do. From 1.17.0, also hitches, errors, which resource uses the most and a year of history. Off by default.
 - **Automatic updates (from 1.9.0).** New versions of the resource install themselves, with two signatures your server checks. It's on by default and you can turn it off.
 - **Chat notices with Huddle RP.** txAdmin notices (scheduled or cancelled restart, shutdown, bans, kicks, warnings and announcements) and server joins and leaves, grouped every 2 minutes, show up in the channels you pick in your community.
 
@@ -286,10 +286,29 @@ set huddle_sonda 1
 
 - **What it measures.** FXServer's three threads (reading `/perf/` on `127.0.0.1`), the time between ticks, the process memory and what the machine has left, how many vehicles, pedestrians and objects there are, ping with no names, how many resources are running and seven `server.cfg` settings: `sv_maxclients`, `sv_enforceGameBuild`, `onesync`, `sv_pureLevel`, `sv_endpointPrivacy`, `sv_scriptHookAllowed` and `sv_filterRequestControl`. To know where `/perf/` is, it also reads `netPort`.
 - **If `/perf/` has a password**, set `set huddle_sonda_perf "user:password"` with the same details. It's only used on the machine itself and isn't sent to Huddle. At the start and every 5 minutes it tries without the password: if `/perf/` answers, Huddle warns you that it's open. It doesn't follow redirects.
-- **It only works while someone is looking.** It stops when the tab is closed or hidden and after 10 minutes without touching anything. It runs in bits of 1 ms at most, measures what it uses and slows down if it goes over 0.5 ms per tick on average. If a tick takes more than 100 ms, it stops for 30 seconds, even if someone closes the tab and opens it again. FXServer doesn't let some things be split: counting each kind of entity and listing the resources. If one takes over 1 ms, it waits 5 minutes; if it takes over 5 ms, it isn't repeated until the tab is opened again.
+- **Health is only measured while someone is looking.** It stops when the tab is closed or hidden and after 10 minutes without touching anything. It runs in bits of 1 ms at most, measures what it uses and slows down if it goes over 0.5 ms per tick on average. If a tick takes more than 100 ms, it stops for 30 seconds, even if someone closes the tab and opens it again. FXServer doesn't let some things be split: counting each kind of entity and listing the resources. If one takes over 1 ms, it waits 5 minutes; if it takes over 5 ms, it isn't repeated until the tab is opened again.
 - **Moderation always goes first.** The probe sends nothing while there are batches, bans or player records waiting, and it has its own allowance in Huddle. Each person looking has their own too.
 - **If it fails, only the probe turns off.** After 3 errors it turns off, says so in the console and in Huddle, and comes back when `huddle` restarts. Everything else carries on.
-- **It runs nothing in the console and opens no server files.** It sends no names, licences or IP addresses. Huddle doesn't store the readings.
+- **It runs nothing in the console and opens no server files**, unless you turn on "Measure" or the txAdmin log, both below. The readings carry no names, licences or IP addresses. From errors, it removes the ones it recognises. Huddle doesn't store the "Health" readings.
+
+### Hitches, errors, history and measuring (from 1.17.0)
+
+- **Hitches.** When the server freezes for more than 150 ms, it notes the time, how long it lasted and what happened in the 30 seconds before: resources that started or stopped, how many people joined or left, and errors. It sends them grouped: every minute if someone is looking and, if not, every 15 minutes. Huddle keeps them for 7 days.
+- **Errors.** Database errors are reported by oxmysql through its `oxmysql:error` event. Script errors are in the txAdmin log. To read it, add `set huddle_sonda_registro "auto"`, or the full path of your `fxserver.log`. **FXServer versions from 2026 don't let a resource read files outside its folder.** If yours is one of them, Huddle says so and doesn't try again. Before they leave your server, the IP addresses, identifiers, emails, links, passwords and user paths the resource recognises are removed. One may slip through, and so may a person's name written inside an error. Huddle keeps them for 7 days, and the owner can delete them sooner.
+- **History.** The owner turns it on in **Server > History**. Every 15 minutes it sums up threads, memory, players and entities, and sends one message an hour. If Huddle doesn't answer, it keeps up to a day and sends it later. It also notes restarts and which resources change version. Huddle keeps 90 days by hour and 1 year by day. It carries no names.
+- **Measure.** It tells you which resource uses the most time, with FXServer's profiler. The owner asks for it, with two-step verification, once every 10 minutes at most. It needs these two lines:
+
+```cfg
+set huddle_sonda_medir 1
+add_ace resource.huddle command.profiler allow
+```
+
+  With them, `huddle` runs `profiler record`, `profiler resource`, `profiler record stop` and `profiler save`, and nothing else. The result is written to its own folder, summed up right there and deleted. Only the summary goes to Huddle, which keeps it for 30 days. On FiveM Enhanced the result may land in another folder; if it can't be read, Huddle says so.
+
+- **Measure a resource's functions.** With the same two lines, the owner can ask for 10 seconds with the functions of a Lua resource: `profiler resource <resource>`. The name has to be that of a running resource; any other text is rejected.
+- **Daily measurement.** The owner picks a window and 10 or 25 seconds. It measures once a day at most, and skips it if more than half the slots are taken or the server is hitching.
+- **Alerts.** The owner turns them on, one by one, in **Server > Alerts**. The resource checks them with what it already measures, with no new connections. It alerts once when it starts and once when it's over, with 15 minutes of calm in between. Huddle posts 20 a day at most. They carry no names.
+- **Prometheus output.** With `set huddle_sonda_metricas 1` and a token created in Huddle, the server shows its readings at `/huddle/metricas`, on the game port. The token goes in the `Authorization: Bearer` header, never in the address. The resource only knows its fingerprint. Without the line, or if no token was created, it answers 404; with a wrong one, 401. It allows 5 reads a second, and whoever tries wrong tokens doesn't use up the right one's. When you cancel it in Huddle, the server stops accepting it as soon as it connects to Huddle. If the community changes owner, it's cancelled automatically. It isn't encrypted: read it from the same machine or over your own network. None of this reaches Huddle.
 
 The owner sees it, and anyone with the "View server performance" permission, both with two-step verification. [What each reading means](https://huddlegamers.com/en/help/fivem/server-performance).
 
@@ -313,6 +332,9 @@ The owner sees it, and anyone with the "View server performance" permission, bot
 | `huddle_consola_protegidos` | The resources that can't be started, stopped or restarted from Huddle. | Names separated by commas: `oxmysql,es_extended` | (empty) | No, if you also type it in the console |
 | `huddle_sonda` | Allows seeing in Huddle how the server is doing. You also have to turn it on in Huddle. | `1` allows it; `0` doesn't | `0` | No, if you also type it in the console |
 | `huddle_sonda_perf` | The user and password of `/perf/`, if you set them. It never leaves your server. | `user:password`, the same as `sv_prometheusBasicAuthUser` and `sv_prometheusBasicAuthPassword` | (empty) | No, if you also type it in the console |
+| `huddle_sonda_medir` | Lets the owner measure from Huddle which resource uses the most time. | `1` allows it; `0` doesn't. It also needs `add_ace resource.huddle command.profiler allow` | `0` | No, if you also type it in the console |
+| `huddle_sonda_registro` | Where the txAdmin log is, to see script errors in Huddle. | `auto` looks for it; or the full path of `fxserver.log` | (empty) | No, if you also type it in the console |
+| `huddle_sonda_metricas` | Shows the server's readings to your own Prometheus or Grafana. You also have to create a token in Huddle. | `1` allows it; `0` doesn't | `0` | No, if you also type it in the console |
 | `huddle_actualizar` | The resource's automatic updates. This line wins over what Huddle says. | `1` (leave it like this) or `0`, which turns it off | `1` | No, if you also type it in the console |
 | `huddle_enlace` | The live link to Huddle. The staff desk and the map need it. | `auto` (leave it like this) or `http`, which turns it off | `auto` | Yes |
 | `huddle_url` | The Huddle Gamers address. Don't add it unless we ask you to. | Only addresses starting with `https://` | `https://huddlegamers.com` | Yes |
@@ -360,7 +382,7 @@ With announcements from the game on, each `/announce` sends the text and the num
 
 With server resources on, and only while the owner is looking, it sends the list of resources (name, status, version, author and description). It has nothing about players and Huddle doesn't store it; the Log only keeps each action.
 
-With performance on, and only while someone with permission is looking, it sends the server's readings (thread times, memory, how many entities, resources and players there are, and ping as a whole) and seven `server.cfg` settings. It carries no names, licences or IP addresses, and Huddle doesn't store them.
+With performance on, and while someone with permission is looking, it sends the server's readings (thread times, memory, how many entities, resources and players there are, and ping as a whole) and seven `server.cfg` settings. It carries no names, licences or IP addresses, and Huddle doesn't store them. Even when nobody is looking, it sends hitches and errors, without the data it recognises, and Huddle keeps them for 7 days. If you turn on history, it also sends an hourly summary with no names.
 
 From 1.9.0, `huddle` tells Huddle whether `huddle_actualizador` is running, and `huddle_actualizador` sends Huddle the installed version and when it was installed, the version of the saved copy, whether updates are on, how the last one went and why it failed, and the names (up to 20) of the `huddle` files you changed, never their contents. It sends nothing about players. It's deleted when you disconnect the resource on Huddle.
 

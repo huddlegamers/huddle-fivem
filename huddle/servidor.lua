@@ -5,7 +5,7 @@ local FICHERO_LISTA = "cache-lista.json"
 local KVP_ESTADO = "huddle:estado"
 local RUTA_LOTE = "/api/fivem/recurso/v1/lote"
 local RUTA_BILLETE = "/api/fivem/recurso/v2/billete"
-local VERSION = "1.16.0"
+local VERSION = "1.17.0"
 local KVP_STAFF = "huddle:staff"
 local KVP_SAL = "huddle:sal"
 local KVP_AVISO = "huddle:av:"
@@ -1160,6 +1160,11 @@ Huddle.apelaciones.actual = Huddle.apelaciones.nueva({
   end
 })
 
+function Huddle.conDiagnostico(que, ...)
+  local bien, r = pcall(function(...) return Huddle.diagnostico.actual[que](...) end, ...)
+  return bien and r == true
+end
+
 function Huddle.conSonda(que, ...)
   local bien, r = pcall(function(...) return Huddle.sonda.actual[que](...) end, ...)
   return bien and r == true
@@ -1179,6 +1184,28 @@ pcall(function()
       return r
     end
   })
+end)
+
+pcall(function()
+  local d = Huddle.diagnostico.nueva({
+    T = T, recurso = RECURSO,
+    enviar = function(m) TriggerEvent("huddle:enlace:sonda", json.encode(m)) end,
+    crudo = function(texto) TriggerEvent("huddle:enlace:sonda", texto) end,
+    enlazado = function() return estado.enlace.listo end,
+    libre = function() return not estado.enEnvio and #estado.san.cola == 0 and not estado.staff.enviando and GetGameTimer() >= estado.frenoHasta end,
+    ahorro = function() return estado.enlace.lote > 60000 end,
+    viendo = function() return Huddle.sonda.actual ~= nil and Huddle.sonda.actual.viendo == true end,
+    medir = function(fn) Huddle.sonda.medir(fn) end
+  })
+  Huddle.diagnostico.actual = d
+  d.enganchar(function(fn)
+    return function(...)
+      local quien = GetInvokingResource()
+      if quien == nil or quien == RECURSO then fn(...) end
+    end
+  end)
+  d.arrancar()
+  SetHttpHandler(function(req, res) d.servir(req, res) end)
 end)
 
 Huddle.reportes.actual = Huddle.reportes.nueva({ comandos = comandosReporte, T = T, recurso = RECURSO, servidor = servidorId, estado = estado, enviar = enviarCrudo, chat = aChat, huellas = huellasJugador, enlazado = function() return estado.enlace.listo end })
@@ -1209,6 +1236,7 @@ local function recibirStaff(m)
     s.sanciones = m.sanciones == true
     consola.fijar(m.consola == true)
     Huddle.conSonda("fijar", m.rendimiento == true)
+    Huddle.conDiagnostico("fijar", m.rendimiento == true)
     if type(m.nombre) == "string" and m.nombre ~= "" then s.nombre = Huddle.staff.nombre(m.nombre) end
     guardarStaff()
     if s.panel and not antes then encolarTodos() end
@@ -1360,7 +1388,12 @@ local function atenderOrden(o)
   end
   if resultado == "valida" then
     if Huddle.consola.ORDENES[o.tipo] then
+      local leida, d = pcall(json.decode, o.d)
+      if leida and type(d) == "table" then Huddle.conDiagnostico("pedido", d.r) end
       consola.atender(o, responder)
+      return
+    elseif o.tipo == "medir" then
+      if not pcall(function() Huddle.diagnostico.actual.atender(o, responder) end) then responder("fallo", "interno") end
       return
     elseif o.tipo == "responder" then
       Huddle.reportes.actual.responder(o, responder)
@@ -1412,7 +1445,7 @@ local function recibirEnlace(texto)
     atenderOrden(m.o)
   elseif m.t == "actualiza" then
     TriggerEvent("huddle:actualizador:mira")
-  elseif not consola.recibir(m) and not Huddle.apelaciones.actual.recibir(m) and not Huddle.conSonda("recibir", m) and not Huddle.reportes.actual.recibir(m) and not Huddle.anuncios.actual.recibir(m) and not Huddle.mapa.recibir(m) then
+  elseif not consola.recibir(m) and not Huddle.apelaciones.actual.recibir(m) and not Huddle.conSonda("recibir", m) and not Huddle.conDiagnostico("recibir", m) and not Huddle.reportes.actual.recibir(m) and not Huddle.anuncios.actual.recibir(m) and not Huddle.mapa.recibir(m) then
     recibirStaff(m)
   end
 end
@@ -1481,6 +1514,7 @@ AddEventHandler("huddle:enlace:estado", delEnlace(function(que)
     estado.enlace.listo = false
     consola.soltar()
     Huddle.conSonda("soltar")
+    Huddle.conDiagnostico("soltar")
     Huddle.reportes.actual.caido()
     Huddle.apelaciones.actual.caido()
     estado.staff.mirando = false

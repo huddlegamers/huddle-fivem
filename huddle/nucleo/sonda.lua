@@ -32,6 +32,7 @@ local RECURSOS_POR_MENSAJE = 100
 local LISTA_CADA_MS = 15000
 local LISTA_INTENTOS = 2
 local REPARTO_MS = 250
+local MEDIDAS_ESPERANDO = 4
 local INTERNO = "_cfx_internal"
 local ESTADOS = { stopped = 0, started = 1, starting = 2, stopping = 3 }
 
@@ -591,17 +592,19 @@ function Huddle.sonda.nueva(e)
 end
 
 function Huddle.sonda.montar(e)
-  local espera = nil
+  local esperan = {}
   AddEventHandler("huddle:sonda:medida", function(...)
     local quien = GetInvokingResource()
     if quien ~= nil and quien ~= e.recurso then return end
-    local fn = espera
-    espera = nil
-    if fn then fn(...) end
+    local tocan = esperan
+    esperan = {}
+    for _, fn in ipairs(tocan) do fn(...) end
   end)
   e.medir = function(fn)
-    espera = fn
+    if #esperan >= MEDIDAS_ESPERANDO then table.remove(esperan, 1) end
+    esperan[#esperan + 1] = fn
     TriggerEvent("huddle:sonda:mide")
   end
+  Huddle.sonda.medir = e.medir
   Huddle.sonda.actual = Huddle.sonda.nueva(e)
 end

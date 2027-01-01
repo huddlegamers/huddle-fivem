@@ -2205,7 +2205,7 @@ prueba("sanciones: por HTTPS la lista llega con la clave y la sal, y solo se pid
   Huddle.estado.staff.sanciones = true
   Arnes.avanzar(a, 602000)
   igual(#pedidas, 1)
-  igual(pedidas[1].version, "1.16.0")
+  igual(pedidas[1].version, "1.17.0")
   igual(pedidas[1].sanciones.z, "Europe/Madrid")
   igual(Huddle.estado.san.v, 4)
   verdad(Huddle.estado.san.ix.porId["S-AAAAAA"])
@@ -2819,7 +2819,7 @@ prueba("T-256: los comodines cargan todas las piezas y el orden dentro de cada u
   local normal = Arnes.resolver(RAIZ)
   local vistos, esperados = {}, {}
   for _, x in ipairs(normal) do vistos[x] = true end
-  for _, x in ipairs({ "alertas", "anuncios", "apelaciones", "cola", "consola", "lista", "mapa", "ordenes", "relevo", "reportes", "sanciones", "sha256", "sonda", "staff", "tarjetas", "textos" }) do esperados[#esperados + 1] = "nucleo/" .. x .. ".lua" end
+  for _, x in ipairs({ "alertas", "anuncios", "apelaciones", "cola", "consola", "diagnostico", "lista", "mapa", "ordenes", "relevo", "reportes", "sanciones", "sha256", "sonda", "staff", "tarjetas", "textos" }) do esperados[#esperados + 1] = "nucleo/" .. x .. ".lua" end
   for _, x in ipairs({ "esx", "ninguno", "qbcore", "qbox", "revivir" }) do esperados[#esperados + 1] = "adaptadores/" .. x .. ".lua" end
   for _, x in ipairs(esperados) do verdad(vistos[x], x) end
   igual(normal[#normal - 2], "servidor.lua")
